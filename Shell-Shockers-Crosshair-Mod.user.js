@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Shell Shockers Crosshair Mod
 // @namespace    https://github.com/Virojet/Shell-Shockers-Crosshair-Mod
-// @version      1.0.0
+// @version      1.0.1
 // @description  In-game Crosshair Customizer for Shell Shockers: arms, center dot/plus/static cross, outlines, live preview, saved profiles & gallery, undo/redo, and X- / SSB- / Valorant code import & export.
 // @author       Virojet
 // @license      MIT
@@ -135,7 +135,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "1.0.0";
+  const VERSION = "1.0.1";
   const pageWin = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
   if (pageWin.__ssCrosshairModLoaded) return;
   pageWin.__ssCrosshairModLoaded = VERSION;
@@ -143,9 +143,14 @@
   const betterHud = () => Boolean(pageWin.SSB_VERSION || pageWin.__ssbSettings || pageWin.__ssbOpenHistory);
   if (betterHud()) return;
 
-  window.SSB_DISCORD = "https://discord.gg/8naPZgzhrK";
-  window.SSB_YOUTUBE = "https://www.youtube.com/@subtovirojet?sub_confirmation=1";
-  window.__ssbErr = window.__ssbErr || function () {};
+  const SSB_DISCORD = "https://discord.gg/8naPZgzhrK";
+  const SSB_YOUTUBE = "https://www.youtube.com/@subtovirojet?sub_confirmation=1";
+  const sschErr = function () {};
+  let active = false;
+  let sschChPaint = null, sschChRebuild = null, sschRenderMini = null, sschShotgunDot = null, sschRequestLayout = null;
+  let sschRszT = 0, sschYP = 0, sschVLockHook = 0, sschSpecCount = 0;
+  let sschGalleryActive = false, sschToggleGallery = null, sschGalleryDirty = false, sschUpdateGallery = null;
+  let sschModObs = null, sschModObsT = 0, sschSgObs = null, sschBootedScale = false;
 
   function ef(id) {
     try {
@@ -154,10 +159,10 @@
   }
 
   // ---- Shared CSS Tokens & Boolean Sanitizer ----
-  ! function() {
-if (document.getElementById("ssb-tokens")) return;
+  function ensureTokens() {
+if (!active || document.getElementById("ssch-tokens")) return;
 var s = document.createElement("style");
-s.id = "ssb-tokens";
+s.id = "ssch-tokens";
 s.textContent = ":root{" +
 "--ssb-ink:#0C576F;--ssb-blue:#0E7697;--ssb-blue-hi:#2db8d4;--ssb-blue-shadow:#1b7385;--ssb-panel:#8ED9E8;" +
 "--ssb-orange:#FF981F;--ssb-yolk:#ff9800;--ssb-yolk-hi:#e68a00;--ssb-yolk-shadow:#d35400;" +
@@ -166,7 +171,7 @@ s.textContent = ":root{" +
 "--ssb-card:#b5e8f7;--ssb-card-hi:#cbf2fc;--ssb-card-shadow:#80b8c8;--ssb-card-shadow-hi:#99cddc;" +
 "--ssb-accent:#0E7697;--ssb-focus:#a34d00;--ssb-radius:8px;--ssb-gap:12px;}";
 (document.head || document.documentElement).appendChild(s);
-}();
+}
 ! function() {
 try {
 ["ch2-enabled", "ch2-hideCrosshair", "ch2-hideDot", "ch2-hideDotShotgun", "ch2-dotRound", "ch2-staticOutlineEnabled", "ch2-armOutlineEnabled", "ch2-dotOutlineEnabled"].forEach(function(k) {
@@ -174,16 +179,16 @@ var v = localStorage.getItem(k);
 if (v !== null && v !== "true" && v !== "false") localStorage.removeItem(k);
 });
 } catch (e) {
-window.__ssbErr("boot#1", e)
+sschErr("boot#1", e)
 }
 }();
 
   // ---- Menu Poll Scheduler & Dialog / Toast UI ----
-  window.__ssbMenuPoll = window.__ssbMenuPoll || (function() {
+  const sschMenuPoll = (function() {
 var jobs = new Map(),
 timer = null;
 function gate() {
-return document.hidden ? 0 : document.pointerLockElement ? 1 : 2;
+return (!active || document.hidden) ? 0 : document.pointerLockElement ? 1 : 2;
 }
 function runnable(job, g) {
 return g === 2 || (g === 1 && job.inMatch);
@@ -194,6 +199,7 @@ timer = null;
 }
 function run() {
 timer = null;
+if (!active) return;
 var now = performance.now(),
 g = gate();
 jobs.forEach(function(job, fn) {
@@ -202,13 +208,14 @@ job.due = (Math.round(now / job.period) + 1) * job.period;
 try {
 fn();
 } catch (e) {
-console.warn("[Better HUD] Scheduled task failed", e);
+console.warn("[Crosshair Mod] Scheduled task failed", e);
 }
 });
 schedule();
 }
 function schedule() {
 stop();
+if (!active) return;
 var due = Infinity,
 g = gate();
 jobs.forEach(function(job) {
@@ -217,6 +224,7 @@ if (job.due < due && runnable(job, g)) due = job.due;
 if (due !== Infinity) timer = setTimeout(run, Math.max(0, Math.ceil(due - performance.now())));
 }
 function reconcile() {
+if (!active) { stop(); return; }
 jobs.forEach(function(job) {
 job.due = 0;
 });
@@ -224,7 +232,7 @@ schedule();
 }
 document.addEventListener("visibilitychange", reconcile);
 document.addEventListener("pointerlockchange", reconcile);
-document.addEventListener("ssb:settings-change", reconcile);
+document.addEventListener("ssch:settings-change", reconcile);
 window.addEventListener("pageshow", reconcile);
 window.addEventListener("pagehide", stop);
 function register(fn, period, opts) {
@@ -240,42 +248,43 @@ schedule();
 };
 }
 register.reconcile = reconcile;
+register.stop = stop;
 return register;
 })();
-  window.__ssbUI = window.__ssbUI || (function() {
-var CSS = `#ssb-dialog-overlay { position:fixed; inset:0; z-index:2147483647; display:flex; align-items:center; justify-content:center; padding:18px; box-sizing:border-box; background:rgba(7,39,52,0.55); backdrop-filter:blur(2px); font-family:"Nunito",system-ui,sans-serif; }
-#ssb-dialog-panel { width:min(470px,100%); box-sizing:border-box; padding:16px 22px 20px; border:4px solid var(--ssb-ink); border-radius:10.5px; background:linear-gradient(#1192bc,#3ea2c7 30%,#5bb2d2 55%,#75c3de 78%,#8dd3ea); box-shadow:0 18px 42px rgba(0,0,0,0.36); text-align:center; animation:ssb-pop-in 0.14s ease; }
-#ssb-dialog-panel * { box-sizing:border-box; font-size:inherit; letter-spacing:normal; }
-#ssb-dialog-panel .ssb-dlg-title { margin:0 0 12px; font-family:"Sigmar One",sans-serif; font-weight:normal; font-size:26px; line-height:1.15; color:#fff; text-transform:uppercase; text-shadow:rgba(11,147,189,0.9) 3px 3px 0; }
-#ssb-dialog-panel .ssb-dlg-text { margin:0 0 14px; font-size:16px; font-weight:800; line-height:1.35; color:#fff; text-shadow:rgba(0,0,0,0.3) 1px 1px 0; white-space:pre-line; overflow-wrap:anywhere; }
-#ssb-dialog-panel .ssb-dlg-input { display:block; width:100%; height:42px; margin:0; padding:0 12px; border:3px solid var(--ssb-ink); border-radius:8px; background:#fff; color:var(--ssb-ink); font-family:"Nunito",system-ui,sans-serif; font-size:17px; font-weight:800; text-align:left; outline:none; }
-#ssb-dialog-panel .ssb-dlg-input:focus { border-color:var(--ssb-orange); }
-#ssb-dialog-panel .ssb-dlg-input[readonly] { font-family:Consolas,"Courier New",monospace; font-size:15px; font-weight:700; }
-#ssb-dialog-panel .ssb-dlg-err:not(:empty) { display:inline-block; margin-top:8px; padding:4px 10px; border-radius:6px; background:#e81616; color:#fff; font-size:14px; font-weight:800; box-shadow:inset 0 -2px 0 rgba(0,0,0,0.18); }
-#ssb-dialog-panel .ssb-dlg-foot { display:flex; flex-wrap:wrap; justify-content:center; gap:12px; margin-top:18px; }
-#ssb-dialog-panel .ssb-dlg-btn { min-width:120px; height:44px; margin:0; padding:0 20px; border:4px solid var(--b); border-radius:8.4px; background:var(--c); color:#fff; font-family:"Nunito",system-ui,sans-serif; font-size:18px; font-weight:800; cursor:pointer; text-shadow:rgba(0,0,0,0.3) 2px 2px 0; box-shadow:rgba(11,147,189,0.5) 3.4px 3.4px 0 0, var(--i1) -2.1px -3.2px 2.1px 0 inset, var(--i2) 0 3.2px 4.2px 0 inset; transition:filter 0.1s, transform 0.1s; }
-#ssb-dialog-panel .ssb-dlg-btn:hover { filter:brightness(1.08); }
-#ssb-dialog-panel .ssb-dlg-btn:active { transform:translateY(2px); }
-#ssb-dialog-panel .ssb-dlg-btn:focus-visible { outline:3px solid #fff; outline-offset:2px; }
-#ssb-dialog-panel .ssb-dlg-btn:disabled { opacity:0.7; cursor:default; filter:none; transform:none; }
-#ssb-dialog-panel .ssb-dlg-green { --c:#13ba65; --b:#046306; --i1:#0e8c4c; --i2:#87ddbb; }
-#ssb-dialog-panel .ssb-dlg-red { --c:#e81616; --b:#881a1a; --i1:#d11414; --i2:#e29092; }
-#ssb-dialog-panel .ssb-dlg-yolk { --c:#f79520; --b:#924e0c; --i1:#d97611; --i2:#f1c59a; }
-#ssb-dialog-panel .ssb-dlg-facts span { margin:0; text-align:right; }
-#ssb-toast-stack { position:fixed; top:14px; left:0; right:0; z-index:2147483647; display:flex; flex-direction:column; align-items:center; gap:8px; pointer-events:none; font-family:"Nunito",system-ui,sans-serif; }
-#ssb-toast-stack * { font-size:inherit; letter-spacing:normal; }
-#ssb-toast-stack .ssb-toast { pointer-events:auto; cursor:pointer; max-width:min(540px,92vw); box-sizing:border-box; padding:10px 16px; border:3px solid var(--ssb-blue); border-radius:10px; background:var(--ssb-panel); color:var(--ssb-ink); font-size:15px; font-weight:800; line-height:1.3; text-align:center; white-space:pre-line; box-shadow:0 8px 22px rgba(0,0,0,0.3); animation:ssb-toast-in 0.16s ease; transition:opacity 0.2s; }
-#ssb-toast-stack .ssb-toast-success .ssb-toast-text::before { content:"\\2713"; display:inline-block; width:20px; height:20px; margin-right:8px; border-radius:50%; background:#13ba65; color:#fff; font-size:13px; line-height:20px; text-align:center; vertical-align:1px; }
-#ssb-toast-stack .ssb-toast-error { background:#ffe1e1; border-color:var(--ssb-red); color:#8a1414; }
-#ssb-toast-stack .ssb-toast-code { margin-top:6px; padding:5px 8px; border-radius:6px; background:rgba(255,255,255,0.75); font-family:Consolas,"Courier New",monospace; font-size:13px; font-weight:700; white-space:normal; overflow-wrap:anywhere; user-select:text; cursor:text; }
-#ssb-toast-stack .ssb-toast-out { opacity:0; }.ssb-new-pill { display:inline-block; margin-left:8px; padding:0; background:none; color:#e8590c; font-family:"Nunito",system-ui,sans-serif; font-size:11px; font-weight:900; font-style:italic; letter-spacing:0.6px; line-height:1; vertical-align:super; pointer-events:none; cursor:default; flex-shrink:0; }
+  const sschUI = (function() {
+var CSS = `#ssch-dialog-overlay { position:fixed; inset:0; z-index:2147483647; display:flex; align-items:center; justify-content:center; padding:18px; box-sizing:border-box; background:rgba(7,39,52,0.55); backdrop-filter:blur(2px); font-family:"Nunito",system-ui,sans-serif; }
+#ssch-dialog-panel { width:min(470px,100%); box-sizing:border-box; padding:16px 22px 20px; border:4px solid var(--ssb-ink); border-radius:10.5px; background:linear-gradient(#1192bc,#3ea2c7 30%,#5bb2d2 55%,#75c3de 78%,#8dd3ea); box-shadow:0 18px 42px rgba(0,0,0,0.36); text-align:center; animation:ssb-pop-in 0.14s ease; }
+#ssch-dialog-panel * { box-sizing:border-box; font-size:inherit; letter-spacing:normal; }
+#ssch-dialog-panel .ssb-dlg-title { margin:0 0 12px; font-family:"Sigmar One",sans-serif; font-weight:normal; font-size:26px; line-height:1.15; color:#fff; text-transform:uppercase; text-shadow:rgba(11,147,189,0.9) 3px 3px 0; }
+#ssch-dialog-panel .ssb-dlg-text { margin:0 0 14px; font-size:16px; font-weight:800; line-height:1.35; color:#fff; text-shadow:rgba(0,0,0,0.3) 1px 1px 0; white-space:pre-line; overflow-wrap:anywhere; }
+#ssch-dialog-panel .ssb-dlg-input { display:block; width:100%; height:42px; margin:0; padding:0 12px; border:3px solid var(--ssb-ink); border-radius:8px; background:#fff; color:var(--ssb-ink); font-family:"Nunito",system-ui,sans-serif; font-size:17px; font-weight:800; text-align:left; outline:none; }
+#ssch-dialog-panel .ssb-dlg-input:focus { border-color:var(--ssb-orange); }
+#ssch-dialog-panel .ssb-dlg-input[readonly] { font-family:Consolas,"Courier New",monospace; font-size:15px; font-weight:700; }
+#ssch-dialog-panel .ssb-dlg-err:not(:empty) { display:inline-block; margin-top:8px; padding:4px 10px; border-radius:6px; background:#e81616; color:#fff; font-size:14px; font-weight:800; box-shadow:inset 0 -2px 0 rgba(0,0,0,0.18); }
+#ssch-dialog-panel .ssb-dlg-foot { display:flex; flex-wrap:wrap; justify-content:center; gap:12px; margin-top:18px; }
+#ssch-dialog-panel .ssb-dlg-btn { min-width:120px; height:44px; margin:0; padding:0 20px; border:4px solid var(--b); border-radius:8.4px; background:var(--c); color:#fff; font-family:"Nunito",system-ui,sans-serif; font-size:18px; font-weight:800; cursor:pointer; text-shadow:rgba(0,0,0,0.3) 2px 2px 0; box-shadow:rgba(11,147,189,0.5) 3.4px 3.4px 0 0, var(--i1) -2.1px -3.2px 2.1px 0 inset, var(--i2) 0 3.2px 4.2px 0 inset; transition:filter 0.1s, transform 0.1s; }
+#ssch-dialog-panel .ssb-dlg-btn:hover { filter:brightness(1.08); }
+#ssch-dialog-panel .ssb-dlg-btn:active { transform:translateY(2px); }
+#ssch-dialog-panel .ssb-dlg-btn:focus-visible { outline:3px solid #fff; outline-offset:2px; }
+#ssch-dialog-panel .ssb-dlg-btn:disabled { opacity:0.7; cursor:default; filter:none; transform:none; }
+#ssch-dialog-panel .ssb-dlg-green { --c:#13ba65; --b:#046306; --i1:#0e8c4c; --i2:#87ddbb; }
+#ssch-dialog-panel .ssb-dlg-red { --c:#e81616; --b:#881a1a; --i1:#d11414; --i2:#e29092; }
+#ssch-dialog-panel .ssb-dlg-yolk { --c:#f79520; --b:#924e0c; --i1:#d97611; --i2:#f1c59a; }
+#ssch-dialog-panel .ssb-dlg-facts span { margin:0; text-align:right; }
+#ssch-toast-stack { position:fixed; top:14px; left:0; right:0; z-index:2147483647; display:flex; flex-direction:column; align-items:center; gap:8px; pointer-events:none; font-family:"Nunito",system-ui,sans-serif; }
+#ssch-toast-stack * { font-size:inherit; letter-spacing:normal; }
+#ssch-toast-stack .ssb-toast { pointer-events:auto; cursor:pointer; max-width:min(540px,92vw); box-sizing:border-box; padding:10px 16px; border:3px solid var(--ssb-blue); border-radius:10px; background:var(--ssb-panel); color:var(--ssb-ink); font-size:15px; font-weight:800; line-height:1.3; text-align:center; white-space:pre-line; box-shadow:0 8px 22px rgba(0,0,0,0.3); animation:ssb-toast-in 0.16s ease; transition:opacity 0.2s; }
+#ssch-toast-stack .ssb-toast-success .ssb-toast-text::before { content:"\\2713"; display:inline-block; width:20px; height:20px; margin-right:8px; border-radius:50%; background:#13ba65; color:#fff; font-size:13px; line-height:20px; text-align:center; vertical-align:1px; }
+#ssch-toast-stack .ssb-toast-error { background:#ffe1e1; border-color:var(--ssb-red); color:#8a1414; }
+#ssch-toast-stack .ssb-toast-code { margin-top:6px; padding:5px 8px; border-radius:6px; background:rgba(255,255,255,0.75); font-family:Consolas,"Courier New",monospace; font-size:13px; font-weight:700; white-space:normal; overflow-wrap:anywhere; user-select:text; cursor:text; }
+#ssch-toast-stack .ssb-toast-out { opacity:0; }.ssb-new-pill { display:inline-block; margin-left:8px; padding:0; background:none; color:#e8590c; font-family:"Nunito",system-ui,sans-serif; font-size:11px; font-weight:900; font-style:italic; letter-spacing:0.6px; line-height:1; vertical-align:super; pointer-events:none; cursor:default; flex-shrink:0; }
 @keyframes ssb-pop-in { from { opacity:0; transform:scale(0.96); } to { opacity:1; transform:none; } }
 @keyframes ssb-toast-in { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:none; } }
 `;
 function ensureCss() {
-if (document.getElementById("ssb-ui-style")) return;
+if (document.getElementById("ssch-ui-style")) return;
 var s = document.createElement("style");
-s.id = "ssb-ui-style";
+s.id = "ssch-ui-style";
 s.textContent = CSS;
 (document.head || document.documentElement).appendChild(s);
 }
@@ -283,7 +292,7 @@ function sound(name) {
 try {
 ef(name);
 } catch (e) {
-window.__ssbErr("ui#1", e)
+sschErr("ui#1", e)
 }
 }
 function node(tag, cls, text) {
@@ -299,7 +308,7 @@ if (!document.body) return null;
 ensureCss();
 if (!stack) {
 stack = node("div");
-stack.id = "ssb-toast-stack";
+stack.id = "ssch-toast-stack";
 stack.setAttribute("role", "status");
 stack.setAttribute("aria-live", "polite");
 stack.setAttribute("aria-relevant", "additions text");
@@ -325,7 +334,7 @@ while (stack.children.length > 4) stack.firstElementChild.remove();
 setTimeout(close, o.ms || (o.type === "error" ? 6500 : o.code ? 6000 : 3200));
 return t;
 }
-window.__ssbEatKeyUp = function(key) {
+function sschEatKeyUp(key) {
 var k = String(key).toLowerCase(),
 tm = setTimeout(done, 1500);
 function f(e) {
@@ -352,9 +361,9 @@ if (current) current(current.cancelValue);
 ensureCss();
 var prevFocus = document.activeElement;
 var ov = node("div");
-ov.id = "ssb-dialog-overlay";
+ov.id = "ssch-dialog-overlay";
 var panel = node("div");
-panel.id = "ssb-dialog-panel";
+panel.id = "ssch-dialog-panel";
 if (o.wide) panel.className = "ssb-dlg-wide";
 panel.setAttribute("role", "dialog");
 panel.setAttribute("aria-modal", "true");
@@ -368,7 +377,7 @@ if (o.input) {
 input = node("input", "ssb-dlg-input");
 input.type = "text";
 input.setAttribute("aria-label", o.input.label || o.title || "Code");
-input.setAttribute("aria-describedby", "ssb-dialog-error");
+input.setAttribute("aria-describedby", "ssch-dialog-error");
 input.spellcheck = false;
 input.autocomplete = "off";
 input.value = o.input.value == null ? "" : String(o.input.value);
@@ -377,7 +386,7 @@ if (o.input.readOnly) input.readOnly = true;
 if (o.input.maxLength) input.maxLength = o.input.maxLength;
 panel.appendChild(input);
 err = node("div", "ssb-dlg-err");
-err.id = "ssb-dialog-error";
+err.id = "ssch-dialog-error";
 err.setAttribute("role", "alert");
 panel.appendChild(err);
 input.addEventListener("input", function() {
@@ -413,7 +422,7 @@ if (prevFocus && prevFocus.isConnected && prevFocus.focus) prevFocus.focus({
 preventScroll: true
 });
 } catch (e) {
-window.__ssbErr("ui#2", e)
+sschErr("ui#2", e)
 }
 resolve(v);
 }
@@ -445,11 +454,11 @@ function onKey(e) {
 e.stopPropagation();
 if (e.key === "Escape") {
 e.preventDefault();
-window.__ssbEatKeyUp("Escape");
+sschEatKeyUp("Escape");
 finish(o.cancel);
 } else if (e.key === "Enter" && !e.isComposing) {
 e.preventDefault();
-window.__ssbEatKeyUp("Enter");
+sschEatKeyUp("Enter");
 var f = document.activeElement;
 if (f && f.tagName === "BUTTON" && panel.contains(f)) f.click();
 else if (primary) primary.click();
@@ -498,7 +507,7 @@ ok();
 return;
 }
 } catch (e) {
-window.__ssbErr("ui#3", e)
+sschErr("ui#3", e)
 }
 toast("Your browser blocked copying. Select the code and press Ctrl+C.", {
 type: "error"
@@ -600,7 +609,7 @@ return api;
 })();
 
   // ---- Viewport Box, Dot Border v2 Migration & DOM Style Helpers ----
-  window.__ssbViewBox = function() { return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }; };
+  function sschViewBox() { return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }; };
   if (!localStorage.getItem("ch2-dotBorderV2")) {
 localStorage.removeItem("ch2-dotBorder");
 localStorage.setItem("ch2-dotBorderV2", "1");
@@ -725,7 +734,7 @@ _chUndo.push(_chLastJ);
 if (_chUndo.length > 40) _chUndo.shift();
 _chRedo = [];
 _chLastJ = j;
-if (window.__ssbChPaint) window.__ssbChPaint();
+if (sschChPaint) sschChPaint();
 }
 }
 function _chFlush() {
@@ -756,12 +765,12 @@ if (prev[k] !== A[k]) F(k, A[k]);
 _chApplying = 0
 }
 _chLastJ = JSON.stringify(A);
-if (window.__ssbChRebuild) window.__ssbChRebuild();
+if (sschChRebuild) sschChRebuild();
 else {
 G();
 Y();
 }
-if (window.__ssbChPaint) window.__ssbChPaint();
+if (sschChPaint) sschChPaint();
 }
 function _chSaved() {
 let n = z(),
@@ -770,7 +779,7 @@ return p ? Object.assign({}, A, _withDot(p), {
 enabled: true
 }) : null
 }
-window.__ssbChHist = {
+const sschChHist = {
 undo() {
 _chFlush();
 if (!_chUndo.length) return false;
@@ -788,7 +797,7 @@ return true
 revert() {
 _chFlush();
 let p = _chSaved();
-if (!p || !window.__ssbChHist.dirty()) return false;
+if (!p || !sschChHist.dirty()) return false;
 _chUndo.push(JSON.stringify(A));
 if (_chUndo.length > 40) _chUndo.shift();
 _chRedo = [];
@@ -803,21 +812,21 @@ return !!p && Object.keys(B).some(k => k !== "enabled" && JSON.stringify(p[k]) !
 }
 };
 document.addEventListener("keydown", ev => {
-if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || document.pointerLockElement) return;
+if (!active || !(ev.ctrlKey || ev.metaKey) || ev.altKey || document.pointerLockElement) return;
 let k = (ev.key || "").toLowerCase();
 if (k !== "z" && k !== "y") return;
 let sec = document.getElementById("mod-crosshair-section");
-if (!sec || !sec.offsetParent || document.getElementById("ssb-dialog-overlay")) return;
+if (!sec || !sec.offsetParent || document.getElementById("ssch-dialog-overlay")) return;
 let ae = document.activeElement;
 if (ae && (/^(TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable || ae.tagName === "INPUT" &&
 /^(text|number|search)$/i.test(ae.type))) return;
 ev.preventDefault();
 ev.stopPropagation();
-let done = k === "y" || ev.shiftKey ? window.__ssbChHist.redo() : window.__ssbChHist.undo();
+let done = k === "y" || ev.shiftKey ? sschChHist.redo() : sschChHist.undo();
 if (done) try {
 ef("ui_click");
 } catch (e) {
-window.__ssbErr("crosshair.undo", e)
+sschErr("crosshair.undo", e)
 }
 }, true);
 function schedUpd(e, t) {
@@ -895,11 +904,12 @@ enabled: true
 });
 M(t);
 O(e);
-setTimeout(() => window.__ssbChPaint && window.__ssbChPaint());
+setTimeout(() => sschChPaint && sschChPaint());
 return true;
 }
 function R() {
-let e = a("ch2-arm-style", undefined);
+if (!active) return;
+let e = a("ssch-arm-style", undefined);
 if (!A.enabled) {
 if (e.textContent) e.textContent = "";
 return
@@ -915,8 +925,8 @@ let _f = parseFloat(getComputedStyle(t).fontSize);
 if (_f > 0) fs = _f;
 }
 let dpr = window.devicePixelRatio || 1,
-us = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ssb-ch-scale")) ||
-parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ssb-ui-scale")) || 1,
+us = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ssch-ch-scale")) ||
+parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ssch-ui-scale")) || 1,
 px = v => +(v / dpr).toFixed(5) + "px",
 sz = v => px(v + .004),
 Hd = Math.max(1, Math.round(o * fs * dpr)),
@@ -927,22 +937,22 @@ if (Bd && 2 * Bd > Math.min(Wd, Hd) && (A.armOutlineEnabled === false || String(
 String(A.armColor).toLowerCase())) Bd = 0;
 _chHalf = Wd % 2 / 2;
 let g = A.armGap * us * dpr,
-gap = `${A.armGap}px * var(--ssb-ch-scale, var(--ssb-ui-scale, 1)) + ${px(Math.round(g - _chHalf) + _chHalf - g)}`;
+gap = `${A.armGap}px * var(--ssch-ch-scale, var(--ssch-ui-scale, 1)) + ${px(Math.round(g - _chHalf) + _chHalf - g)}`;
 e.innerHTML = `.crosshair {
 				position: absolute !important;
 				transform-origin: 50% calc(-1 * (${gap})) !important;
-				top: calc(50% + ${gap} + var(--ssb-ch-dy, 0px)) !important;
+				top: calc(50% + ${gap} + var(--ssch-ch-dy, 0px)) !important;
 				box-sizing: border-box !important;
 				border: solid ${Bd ? sz(Bd) : "0px"} ${A.armOutlineEnabled === false ? "transparent" : A.armBorder} !important;
 				height: ${sz(Hd)} !important;
 				opacity: ${A.armOpacity} !important;
 			}.crosshair.normal {
-				left: calc(50% - ${px(Wd / 2)} + var(--ssb-ch-dx, 0px)) !important;
+				left: calc(50% - ${px(Wd / 2)} + var(--ssch-ch-dx, 0px)) !important;
 				background: ${A.armColor} !important;
 				background-clip: ${A.armOutlineEnabled === false ? "padding-box" : "border-box"} !important;
 				width: ${sz(Wd)} !important;
 			}.crosshair.powerful {
-				left: calc(50% - ${px(Wd / 2)} + var(--ssb-ch-dx, 0px)) !important;
+				left: calc(50% - ${px(Wd / 2)} + var(--ssch-ch-dx, 0px)) !important;
 				background: red !important;
 				background-clip: ${A.armOutlineEnabled === false ? "padding-box" : "border-box"} !important;
 				width: ${sz(Wd)} !important;
@@ -973,14 +983,15 @@ d = v => {
 v = Math.round(v * dpr * 64) / 64;
 return on ? +((Math.round(v - _chHalf) + _chHalf - v) / dpr).toFixed(5) + "px" : "0px"
 };
-t.style.setProperty("--ssb-ch-dx", d(r.left + r.width / 2));
-t.style.setProperty("--ssb-ch-dy", d(r.top + r.height / 2));
+t.style.setProperty("--ssch-ch-dx", d(r.left + r.width / 2));
+t.style.setProperty("--ssch-ch-dy", d(r.top + r.height / 2));
 }
 function q() {
-let e = a("ch2-dot-style", undefined),
+if (!active) return;
+let e = a("ssch-dot-style", undefined),
 t = o("reticleDot");
 if (!A.enabled) {
-a("ch2-dot-style", "");
+a("ssch-dot-style", "");
 if (t) {
 t.innerHTML = "";
 t.removeAttribute("style");
@@ -988,7 +999,7 @@ t.removeAttribute("style");
 return
 }
 if (!document.pointerLockElement) {
-a("ch2-dot-style", "");
+a("ssch-dot-style", "");
 if (t) {
 t.innerHTML = "";
 t.removeAttribute("style");
@@ -996,14 +1007,14 @@ t.removeAttribute("style");
 return
 }
 if (A.hideDot || A.dotShape === "still") {
-a("ch2-dot-style",
+a("ssch-dot-style",
 "#reticleDot { display: none !important; visibility: hidden !important; } #reticleDot .ch2-bar { display: none !important; }"
 );
 if (t) t.innerHTML = "";
 return
 }
 if (A.dotShape === "plus") {
-a("ch2-dot-style", `
+a("ssch-dot-style", `
 				#reticleDot {
 					display: block !important; visibility: visible !important;
 					position: absolute !important; top: 50% !important; left: 50% !important;
@@ -1017,19 +1028,19 @@ a("ch2-dot-style", `
 				}
 				#reticleDot .ch2-bar.h {
 					top: 50% !important; left: 50% !important;
-					width: calc(${A.dotPlusWidth}px * var(--ssb-ch-scale, var(--ssb-ui-scale, 1))) !important; height: calc(${A.dotPlusLen}px * var(--ssb-ch-scale, var(--ssb-ui-scale, 1))) !important;
+					width: calc(${A.dotPlusWidth}px * var(--ssch-ch-scale, var(--ssch-ui-scale, 1))) !important; height: calc(${A.dotPlusLen}px * var(--ssch-ch-scale, var(--ssch-ui-scale, 1))) !important;
 					transform: translate(-50%, -50%) rotate(90deg) !important;
 				}
 				#reticleDot .ch2-bar.v {
 					left: 50% !important; top: 50% !important;
-					width: calc(${A.dotPlusWidth}px * var(--ssb-ch-scale, var(--ssb-ui-scale, 1))) !important; height: calc(${A.dotPlusLen}px * var(--ssb-ch-scale, var(--ssb-ui-scale, 1))) !important;
+					width: calc(${A.dotPlusWidth}px * var(--ssch-ch-scale, var(--ssch-ui-scale, 1))) !important; height: calc(${A.dotPlusLen}px * var(--ssch-ch-scale, var(--ssch-ui-scale, 1))) !important;
 					transform: translate(-50%, -50%) !important;
 				}
 			`);
 if (t && !t.querySelector(".ch2-bar")) t.innerHTML =
 '<div class="ch2-bar h"></div><div class="ch2-bar v"></div>';
 } else {
-a("ch2-dot-style", `
+a("ssch-dot-style", `
 				#reticleDot {
 					display: block !important; visibility: visible !important;
 					position: absolute !important;
@@ -1048,15 +1059,16 @@ if (t) t.innerHTML = "";
 }
 }
 function j() {
-let e = a("ch2-static-style", undefined),
-t = document.getElementById("ch2-static-cont");
+if (!active) return;
+let e = a("ssch-static-style", undefined),
+t = document.getElementById("ssch-static-cont");
 if (!A.enabled || A.dotShape !== "still" || A.hideDot) {
-a("ch2-static-style", "");
+a("ssch-static-style", "");
 if (t) t.remove();
 return
 }
 if (!t) {
-(t = document.createElement("div")).id = "ch2-static-cont";
+(t = document.createElement("div")).id = "ssch-static-cont";
 t.innerHTML =
 '<div class="ch2-sa"></div><div class="ch2-sa"></div><div class="ch2-sa"></div><div class="ch2-sa"></div>';
 document.body.appendChild(t);
@@ -1066,15 +1078,15 @@ let o = document.getElementById("crosshairContainer"),
 fs = o && parseFloat(getComputedStyle(o).fontSize) || 40,
 dpr = window.devicePixelRatio || 1,
 k = A.stillScale || 1,
-us = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ssb-ch-scale")) ||
-parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ssb-ui-scale")) || 1,
+us = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ssch-ch-scale")) ||
+parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ssch-ui-scale")) || 1,
 Wd = Math.max(1, Math.round(A.staticWidth * fs * k * dpr)),
 Hd = Math.max(0, Math.round(A.staticLength * fs * k * dpr)),
 Gd = Math.max(0, Math.round(A.staticGap * us * k * dpr)),
 Bf = A.staticOutlineEnabled ? .05 * fs * k * dpr : 0,
 Bd = Bf > .5 ? Math.max(1, Math.round(Bf)) : 0;
 if (Bd * 2 >= Wd) Bd = Math.max(0, Math.floor((Wd - 1) / 2));
-let vb = window.__ssbViewBox(),
+let vb = sschViewBox(),
 x0 = Math.round(vb.width * dpr / 2 - Wd / 2),
 y0 = Math.round(vb.height * dpr / 2 - Wd / 2),
 cx = x0 + Wd / 2,
@@ -1085,23 +1097,24 @@ box = (l, tp, w, h) =>
 arms = [box(x0, Math.floor(cy + Gd), Wd, Hd), box(Math.ceil(cx - Gd) - Hd, y0, Hd, Wd), box(x0, Math.ceil(
 cy - Gd) - Hd, Wd, Hd), box(Math.floor(cx + Gd), y0, Hd, Wd)];
 t.querySelectorAll(".ch2-sa").forEach(e => e.style.removeProperty("transform"));
-a("ch2-static-style", `
-			#ch2-static-cont {
+a("ssch-static-style", `
+			#ssch-static-cont {
 				position: fixed !important; top: 0 !important; left: 0 !important;
 				width: 0 !important; height: 0 !important; pointer-events: none !important;
 				z-index: 99999 !important; transform: none !important;
 			}
-			#ch2-static-cont .ch2-sa {
+			#ssch-static-cont .ch2-sa {
 				position: absolute !important; margin: 0 !important; transform: none !important;
 				background: ${A.staticColor} !important;
 				border: ${Bd ? `solid ${px(Bd)} ${A.staticBorder}` : "none"} !important;
 				opacity: ${A.staticOpacity} !important; box-sizing: border-box !important;
 			}
-			${arms.map((st, idx) => `#ch2-static-cont .ch2-sa:nth-child(${idx + 1}) { ${st} }`).join("\n\t\t\t")}
+			${arms.map((st, idx) => `#ssch-static-cont .ch2-sa:nth-child(${idx + 1}) { ${st} }`).join("\n\t\t\t")}
 		`);
 }
 function W() {
-a("ch2-hide-style", A.hideCrosshair ? "#crosshairContainer{display:none!important}" : "")
+if (!active) return;
+a("ssch-hide-style", A.hideCrosshair ? "#crosshairContainer{display:none!important}" : "")
 }
 function G() {
 R();
@@ -1112,7 +1125,7 @@ W();
 try {
 let m = matchMedia("(resolution: " + (window.devicePixelRatio || 1) + "dppx)");
 m.addEventListener("change", () => {
-if (A.enabled) {
+if (active && A.enabled) {
 R();
 j();
 }
@@ -1121,23 +1134,23 @@ _dprWatch();
 once: true
 })
 } catch (e) {
-window.__ssbErr("crosshair.dpr", e)
+sschErr("crosshair.dpr", e)
 }
 }();
 window.addEventListener("resize", () => {
-clearTimeout(window._ssbRszT);
-window._ssbRszT = setTimeout(() => {
-if (A.enabled) G();
+clearTimeout(sschRszT);
+sschRszT = setTimeout(() => {
+if (active && A.enabled) G();
 }, 150);
 });
 let K = null,
 U = null,
 _lastReticleDot = null;
 function Y() {
-if (!window._ssbYP) {
-window._ssbYP = 1;
+if (!sschYP) {
+sschYP = 1;
 requestAnimationFrame(() => {
-window._ssbYP = 0;
+sschYP = 0;
 _Yimpl();
 });
 }
@@ -1180,6 +1193,7 @@ e.innerHTML = `<div style="position:absolute;top:0;left:0;right:0;bottom:0;displ
 		</div>`;
 }
 function V() {
+if (!active) return;
 R();
 W();
 j();
@@ -1190,40 +1204,41 @@ _lastReticleDot = t;
 if (A.enabled) q();
 }
 }());
-if (!window._ssbVLockHook) {
-window._ssbVLockHook = 1;
+if (!sschVLockHook) {
+sschVLockHook = 1;
 document.addEventListener("pointerlockchange",
 () => {
+if (!active) return;
 if (document.pointerLockElement) j();
 if (A.enabled) q();
-let e = document.getElementById("ch2-static-cont");
+let e = document.getElementById("ssch-static-cont");
 if (e) e.style.display = document.pointerLockElement ? "" : "none";
 });
 }
 }
-window.__ssbMenuPoll(function _ssbSpectateCheck() {
-if (document.hidden) return;
+sschMenuPoll(function _ssbSpectateCheck() {
+if (!active || document.hidden) return;
 if (!document.pointerLockElement) {
 if (U !== false && K) {
 K.textContent = "";
 U = false;
 }
-window._specCount = 0;
+sschSpecCount = 0;
 return
 }
-if (!K) K = a("ch2-spec-hide");
+if (!K) K = a("ssch-spec-hide");
 let confirmed, vs = function() {
 try {
 let a = window.vueApp?.$data || window.vueData || window.vueApp,
 r = a?.ui?.game;
 if (r && typeof r.spectate == "boolean") return r.spectate
 } catch (s) {
-window.__ssbErr("spectate.vue", s)
+sschErr("spectate.vue", s)
 }
 return null
 }();
 if (vs !== null) {
-window._specCount = 0;
+sschSpecCount = 0;
 confirmed = vs;
 } else {
 let t = false;
@@ -1238,15 +1253,15 @@ break
 }
 }
 } catch (i) {
-window.__ssbErr("spectate.dom", i)
+sschErr("spectate.dom", i)
 }
-window._specCount = t ? (window._specCount || 0) + 1 : 0;
-confirmed = window._specCount >= 2;
+sschSpecCount = t ? (sschSpecCount || 0) + 1 : 0;
+confirmed = sschSpecCount >= 2;
 }
 if (confirmed !== U) {
 U = confirmed;
 K.textContent = confirmed ?
-"#reticleDot, #reticleDot .ch2-bar, #ch2-static-cont { display: none !important; visibility: hidden !important; }" :
+"#reticleDot, #reticleDot .ch2-bar, #ssch-static-cont { display: none !important; visibility: hidden !important; }" :
 "";
 }
 }, 2e3, {
@@ -1257,27 +1272,29 @@ let on = false,
 lbl = null,
 obs = null;
 const apply = function() {
+if (!active) return;
 try {
 let w = lbl && lbl.isConnected ? lbl : document.getElementById("weaponName"),
 want = !!(A.enabled && A.hideDotShotgun && w && /^\s*Dozen Gauge\s*$/i.test(w.textContent || ""));
 if (want !== on) {
 on = want;
-a("ch2-sg-hide", want ?
-"#reticleDot, #reticleDot .ch2-bar, #ch2-static-cont { display: none !important; visibility: hidden !important; }" :
+a("ssch-sg-hide", want ?
+"#reticleDot, #reticleDot .ch2-bar, #ssch-static-cont { display: none !important; visibility: hidden !important; }" :
 "");
 }
 } catch (e) {
-window.__ssbErr("shotgundot#1", e)
+sschErr("shotgundot#1", e)
 }
 };
-window.__ssbShotgunDot = apply;
-window.__ssbMenuPoll(function() {
+sschShotgunDot = apply;
+sschMenuPoll(function() {
 try {
 let w = document.getElementById("weaponName");
 if (w && w !== lbl) {
 if (obs) obs.disconnect();
 lbl = w;
 obs = new MutationObserver(apply);
+sschSgObs = obs;
 obs.observe(w, {
 childList: true,
 characterData: true,
@@ -1286,14 +1303,14 @@ subtree: true
 }
 apply();
 } catch (e) {
-window.__ssbErr("shotgundot#2", e)
+sschErr("shotgundot#2", e)
 }
 }, 2e3, {
 inMatch: true
 });
 })
 ();
-  window.__ssbMenuPoll(function() {
+  sschMenuPoll(function() {
     let rd = document.getElementById("reticleDot");
     if (rd && rd !== _lastReticleDot) { _lastReticleDot = rd; if (A.enabled) q(); }
     if (!document.pointerLockElement && A.enabled && _chDirty) { _chDirty = false; q(); }
@@ -1587,7 +1604,7 @@ if (parsed && typeof parsed === "object") {
 return _withDot(parsed);
 }
 } catch (err) {
-window.__ssbErr("crosshair#1", err)
+sschErr("crosshair#1", err)
 }
 throw new Error("Invalid code format");
 }
@@ -1599,7 +1616,7 @@ if (parsed && typeof parsed === "object") {
 return _withDot(parsed);
 }
 } catch (err) {
-window.__ssbErr("crosshair#2", err)
+sschErr("crosshair#2", err)
 }
 }
 let p = Object.assign({}, B);
@@ -1700,8 +1717,8 @@ return p;
   // ---- Tooltip & Mini Crosshair Renderer ----
   let initTooltip = () => {
 let tooltipEl = document.createElement("div");
-if (document.getElementById("ssb-global-tooltip")) return;
-tooltipEl.id = "ssb-global-tooltip";
+if (document.getElementById("ssch-global-tooltip")) return;
+tooltipEl.id = "ssch-global-tooltip";
 tooltipEl.style.cssText =
 "position:fixed;display:none;z-index:2147483647;background:#ffffff;color:#0C576F;padding:8px 12px;border-radius:8px;border:2px solid #2db8d4;font-family:'Nunito',system-ui,sans-serif;font-size:13px;font-weight:700;max-width:250px;box-shadow:0 4px 15px rgba(0,0,0,0.25);pointer-events:none;line-height:1.3;opacity:0;transition:opacity 0.12s cubic-bezier(0.4,0,0.2,1);";
 document.body.appendChild(
@@ -1724,7 +1741,7 @@ tooltipEl.textContent = text;
 tooltipEl.style.display = "block";
 let rect = target.getBoundingClientRect();
 let tooltipRect = tooltipEl.getBoundingClientRect();
-let vb = window.__ssbViewBox();
+let vb = sschViewBox();
 let left = rect.left + (rect.width - tooltipRect.width) / 2;
 let top = rect.top - tooltipRect.height - 8;
 if (left < vb.left + 10) left = vb.left + 10;
@@ -1750,8 +1767,9 @@ tooltipEl.removeEventListener("transitionend", onTransitionEnd);
 tooltipEl.addEventListener("transitionend", onTransitionEnd)
 };
 document.body.addEventListener("mouseover", e => {
+if (!active) return;
 let target = e.target.closest("[data-tooltip]");
-if (target) show(target);
+if (target && target.closest("#mod-crosshair-section, #mod-settings-footer, #ssch-dialog-overlay")) show(target);
 });
 document.body.addEventListener("mouseout", e => {
 if (e.target.closest("[data-tooltip]")) hide();
@@ -1762,7 +1780,7 @@ if (e.key === "Escape") hide();
 }, true);
 document.addEventListener("focusin", e => {
 let t = e.target;
-if (t && t.matches && t.matches("[data-tooltip]:focus-visible")) show(t);
+if (active && t && t.matches && t.matches("[data-tooltip]:focus-visible") && t.closest("#mod-crosshair-section, #mod-settings-footer, #ssch-dialog-overlay")) show(t);
 });
 document.addEventListener("focusout", e => {
 let t = e.target;
@@ -1810,10 +1828,10 @@ return `<div style="position:absolute;top:0;left:0;right:0;bottom:0;display:flex
     try {
       let t = document.getElementById("settings_misc");
       if (!t || document.getElementById("mod-crosshair-section")) return;
-      if (window.__ssbUI) window.__ssbUI.ensureCss();
-      if (!document.getElementById("mod-settings-style")) {
+      if (sschUI) sschUI.ensureCss();
+      if (!document.getElementById("ssch-settings-style")) {
 let n = document.createElement("style");
-n.id = "mod-settings-style";
+n.id = "ssch-settings-style";
 n.textContent = `
 .mod-tab-active .settings-content { display:none !important; }
 .mod-tab-active #settings_keyboard, .mod-tab-active #settings_controller, .mod-tab-active #settings_misc { display:none !important; }
@@ -1912,7 +1930,7 @@ The game gives .ss_bigtab a min-width of 8em (em follows screen height), so five
 wider-than-tall screens; all five tabs share the strip equally and may shrink below it. */
 .mod-tab-strip { container-type: inline-size; }
 .mod-tab-strip > * { flex: 1 1 0 !important; min-width: 0 !important; }
-.mod-tab-label { font-size: min(calc(16px * var(--ssb-ui-scale, 1)), 2.2cqw) !important; line-height: 1; white-space: nowrap; letter-spacing: 0.02em; }
+.mod-tab-label { font-size: min(calc(16px * var(--ssch-ui-scale, 1)), 2.2cqw) !important; line-height: 1; white-space: nowrap; letter-spacing: 0.02em; }
 .mod-tab-label { opacity: 0.4; transition: opacity 0.15s; }
 #mod-settings-tab:hover .mod-tab-label, #mod-crosshair-tab:hover .mod-tab-label { opacity: 0.75; }
 #mod-settings-tab.mod-tab-is-active .mod-tab-label, #mod-crosshair-tab.mod-tab-is-active .mod-tab-label { opacity: 1; }
@@ -1941,7 +1959,7 @@ elsewhere they don't fade). The Crosshair settings get the same rule further dow
 @supports (animation-timeline: scroll()) {
 #popupInnards > #mod-settings-footer { display:none !important; }
 :is(#popupInnards.mod-tab-active:has(> #mod-settings-section:not([style*="display: none"])), #popupInnards.mod-tab-active:has(> #mod-crosshair-section:not([style*="display: none"]))) > #mod-settings-footer {
-grid-column:1 / -1; grid-row:2; zoom:var(--ssb-ui-scale, 1);
+grid-column:1 / -1; grid-row:2; zoom:var(--ssch-ui-scale, 1);
 display:flex !important; flex-wrap:nowrap; align-items:center; justify-content:flex-start !important; gap:12px !important;
 margin:0 !important; padding:9px 14px !important; min-width:0;
 border:1px solid rgba(255,255,255,0.6) !important; border-radius:16px;
@@ -2265,9 +2283,9 @@ background:var(--pm-glass) !important; box-shadow:inset 0 1px 0 rgba(255,255,255
 `;
 (document.head || document.documentElement).appendChild(n);
 }
-if (!document.getElementById("mod-crosshair-compact")) {
+if (!document.getElementById("ssch-crosshair-compact")) {
 let cs = document.createElement("style");
-cs.id = "mod-crosshair-compact";
+cs.id = "ssch-crosshair-compact";
 cs.textContent =
 `#mod-crosshair-section .ch2-preview-col{flex:1!important}#mod-crosshair-section .ch2-preview-wrap{margin-bottom:12px!important;border-radius:12px!important}#mod-crosshair-section .ch2-label{font-size:14px!important}#mod-crosshair-section .ch2-check-text{font-size:18px!important}#mod-crosshair-section .ch2-check-label{gap:14px!important;margin-bottom:8px!important}#mod-crosshair-section .ch2-check-box{width:30px!important;height:30px!important;border-radius:7px!important}#mod-crosshair-section .ch2-color{width:48px!important;height:28px!important;border-radius:7px!important}#mod-crosshair-section .ch2-hex{width:76px!important;padding:4px 8px!important;font-size:14px!important;border-radius:8px!important}#mod-crosshair-section .ch2-num{width:56px!important;padding:4px 8px!important;font-size:14px!important;border-radius:8px!important}#mod-crosshair-section .ch2-control-row{gap:13px!important;margin-bottom:9px!important}#mod-crosshair-section .ch2-slider{height:5px!important;border-radius:4px!important}#mod-crosshair-section .ch2-slider::-webkit-slider-thumb{-webkit-appearance:none!important;appearance:none!important;width:21px!important;height:21px!important;border:4.5px solid #ffffff!important;margin-top:-8px!important;box-sizing:border-box!important}#mod-crosshair-section .ch2-slider::-moz-range-thumb{width:21px!important;height:21px!important;border-width:4.5px!important;box-sizing:border-box!important}#mod-crosshair-section .ch2-slider-wrap{margin-bottom:14px!important}#mod-crosshair-section .ch2-slider-lrow{margin-bottom:6px!important}#mod-crosshair-section .ch2-shape-row{gap:5px!important;margin-bottom:10px!important}#mod-crosshair-section .ch2-shape-btn{font-size:15px!important;padding:0 8px!important;height:36px!important;border-radius:10px!important;letter-spacing:0.4px!important;box-shadow:0 3px 0 var(--ssb-card-shadow-hi)!important}#mod-crosshair-section .ch2-shape-btn:hover{box-shadow:0 3px 0 var(--ssb-card-shadow-hi)!important}#mod-crosshair-section .ch2-shape-btn:active{box-shadow:0 1px 0 var(--ssb-card-shadow-hi)!important}#mod-crosshair-section .ch2-shape-btn.active{box-shadow:0 3px 0 var(--ssb-ink)!important}#mod-crosshair-section .ch2-reset-btn{padding:0 18px!important;font-size:15px!important;height:36px!important;border-radius:10px!important;margin-top:10px!important;letter-spacing:0.4px!important;box-shadow:0 3px 0 var(--ssb-red-shadow)!important}#mod-crosshair-section .ch2-reset-btn:hover{box-shadow:0 3px 0 var(--ssb-red-shadow-hi)!important}#mod-crosshair-section .ch2-reset-btn:active{box-shadow:0 1px 0 var(--ssb-red-shadow-hi)!important}#mod-crosshair-section .ch2-profile-btn{font-size: 14px !important;height:34px!important;padding:0 10px!important;border-radius:9px!important;letter-spacing:0.3px!important;white-space:nowrap!important;box-shadow:0 3px 0 #123d4b!important}#mod-crosshair-section .ch2-profile-btn:hover{box-shadow:0 3px 0 var(--ssb-blue-shadow)!important}#mod-crosshair-section .ch2-profile-btn:active{box-shadow:0 1px 0 var(--ssb-blue-shadow)!important}#mod-crosshair-section .ch2-profile-btn.danger{box-shadow:0 3px 0 var(--ssb-red-shadow)!important}`;
 (document.head || document.documentElement).appendChild(cs)
@@ -2275,6 +2293,7 @@ cs.textContent =
 
       let el = document.createElement("div");
       el.id = "mod-settings-footer";
+      el.dataset.sschOwn = "1";
       el.style.cssText = "margin-top: 30px; padding-top: 15px; border-top: 2px solid rgba(33,106,128,0.15); display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 700; color: #216a80; font-family: 'Nunito', system-ui, sans-serif;";
       let ed = document.createElement("span");
       ed.className = "mod-footer-version";
@@ -2283,7 +2302,7 @@ cs.textContent =
       fm.className = "mod-footer-mid";
       let dc = document.createElement("a");
       dc.className = "mod-footer-btn mod-footer-discord";
-      dc.href = window.SSB_DISCORD;
+      dc.href = SSB_DISCORD;
       dc.target = "_blank";
       dc.rel = "noopener";
       dc.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.865-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>';
@@ -2302,7 +2321,7 @@ cs.textContent =
       gh.addEventListener("click", () => ef("ui_click"));
       fm.appendChild(gh);
       let ec = document.createElement("a");
-      ec.href = window.SSB_YOUTUBE;
+      ec.href = SSB_YOUTUBE;
       ec.target = "_blank";
       ec.textContent = "Created by Virojet";
       ec.style.cssText = "color: #ff9800; text-decoration: none; transition: color 0.15s; font-family: 'Nunito', system-ui, sans-serif;";
@@ -2314,6 +2333,7 @@ cs.textContent =
 
       let ep = document.createElement("div");
       ep.id = "mod-crosshair-section";
+      ep.dataset.sschOwn = "1";
       ep.style.cssText = "display:none;overflow-y:auto;box-sizing:border-box;padding:0 14px 30px;";
       let em = t.parentElement;
       em.appendChild(ep);
@@ -2527,7 +2547,7 @@ x.className = "ch2-gallery-btn";
 x.id = "ch2-open-gallery-btn";
 x.addEventListener("click", () => {
 if (typeof ef === "function") ef("ui_click");
-if (window._ssbToggleGallery) window._ssbToggleGallery(true);
+if (sschToggleGallery) sschToggleGallery(true);
 });
 let mini = document.createElement("div");
 mini.className = "ch2-mini-row";
@@ -2575,7 +2595,7 @@ more.setAttribute("aria-label", left +
 " more profiles. Open the gallery");
 more.addEventListener("click", () => {
 if (typeof ef == "function") ef("ui_click");
-if (window._ssbToggleGallery) window._ssbToggleGallery(true);
+if (sschToggleGallery) sschToggleGallery(true);
 });
 mini.appendChild(more);
 }
@@ -2606,7 +2626,7 @@ if (Object.keys(B).every(k => k === "enabled" || A[k] === def[k])) O(
 "Default");
 }
 } catch (err) {
-window.__ssbErr("crosshair.seed", err)
+sschErr("crosshair.seed", err)
 }
 localStorage.setItem("ch2-starterSeeded", "2");
 }
@@ -2631,9 +2651,9 @@ x.textContent = "Gallery";
 x.setAttribute("data-count", t.length);
 }
 renderMini();
-if (window._ssbUpdateGallery) {
-if (window._ssbGalleryActive) window._ssbUpdateGallery(e, t, y.value);
-else window._ssbGalleryDirty = true;
+if (sschUpdateGallery) {
+if (sschGalleryActive) sschUpdateGallery(e, t, y.value);
+else sschGalleryDirty = true;
 }
 }
 E();
@@ -2685,7 +2705,7 @@ b.setAttribute("data-tooltip", tip);
 b.innerHTML = ibIcons[ico];
 return b
 }
-let UI = window.__ssbUI,
+let UI = sschUI,
 nameDlg = (title, value, keep) => UI.prompt({
 title: title,
 text: "Give this crosshair profile a name.",
@@ -2849,7 +2869,7 @@ g.appendChild(gb);
 let enableCard = document.createElement("div");
 enableCard.className = "ch2-group-card ch2-card-enable";
 let $ = () => {
-if (window._ssbGalleryActive) return;
+if (sschGalleryActive) return;
 (rb => {
 if (A.enabled) {
 f.style.display = "";
@@ -2884,7 +2904,7 @@ galBack.className = "ch2-gallery-back-btn";
 galBack.innerHTML = "&larr; Back to Settings";
 galBack.addEventListener("click", () => {
 if (typeof ef === "function") ef("ui_click");
-window._ssbToggleGallery(false);
+sschToggleGallery(false);
 });
 galHeader.appendChild(galTitle);
 galHeader.appendChild(galBack);
@@ -2917,7 +2937,7 @@ ev.dataTransfer.effectAllowed = "move";
 try {
 ev.dataTransfer.setData("text/plain", dragName)
 } catch (err) {
-window.__ssbErr("crosshair.drag", err)
+sschErr("crosshair.drag", err)
 }
 });
 galGrid.addEventListener("dragover", ev => {
@@ -2956,17 +2976,17 @@ clearDrop();
 });
 galWrap.appendChild(galHeader);
 galWrap.appendChild(galGrid);
-window._ssbGalleryActive = false;
-window._ssbToggleGallery = (show) => {
-window._ssbGalleryActive = show;
+sschGalleryActive = false;
+sschToggleGallery = (show) => {
+sschGalleryActive = show;
 let resetBtn = document.querySelector("#mod-crosshair-section .ch2-reset-btn");
 let rightCol = document.querySelector("#mod-crosshair-section .ch2-right-col");
 let leftCol = document.querySelector("#mod-crosshair-section .ch2-preview-col");
 if (show) {
-if (window._ssbGalleryDirty) {
-window._ssbGalleryDirty = false;
+if (sschGalleryDirty) {
+sschGalleryDirty = false;
 let _p = N();
-window._ssbUpdateGallery(_p, PO(_p), z() || "")
+sschUpdateGallery(_p, PO(_p), z() || "")
 }
 enableCard.style.display = "none";
 f.style.display = "none";
@@ -2996,7 +3016,7 @@ $();
 renderMini();
 }
 };
-window._ssbUpdateGallery = (savedProfiles, keys, activeVal) => {
+sschUpdateGallery = (savedProfiles, keys, activeVal) => {
 galGrid.innerHTML = "";
 keys.forEach(name => {
 let card = document.createElement("div");
@@ -3136,7 +3156,7 @@ if (typeof ef == "function") ef("ui_click");
 galGrid.appendChild(newCard);
 };
 if (typeof N === "function") {
-window._ssbUpdateGallery(N(), PO(), typeof z === "function" ? z() || "" : "");
+sschUpdateGallery(N(), PO(), typeof z === "function" ? z() || "" : "");
 }
 u.appendChild(galWrap);
 u.appendChild(enableCard);
@@ -3200,7 +3220,7 @@ let W = a("Hide Center Dot", "hideDot", A, () => _fold(dotBody, A.hideDot));
 W.style.marginBottom = "10px";
 dotList.appendChild(W);
 let SG = a("Hide Center Dot With Shotgun", "hideDotShotgun", A, () => {
-if (window.__ssbShotgunDot) window.__ssbShotgunDot();
+if (sschShotgunDot) sschShotgunDot();
 });
 SG.style.marginBottom = "10px";
 dotList.appendChild(SG);
@@ -3289,7 +3309,7 @@ dotBody.classList.add("collapsed");
 }
 dotList.appendChild(dotBody);
 f.appendChild(dotCard);
-window.__ssbChRebuild = () => {
+sschChRebuild = () => {
 let scrollers = () => [t, t.querySelector(".ch2-right-col"), t.querySelector(
 ".ch2-preview-col")],
 keep = scrollers().map(el => el ? el.scrollTop : 0),
@@ -3309,7 +3329,7 @@ if (back) back.focus({
 preventScroll: true
 });
 };
-let chH = window.__ssbChHist,
+let chH = sschChHist,
 chBar = profilesCard.querySelector(".ch2-icon-bar"),
 chTools = document.createElement("div"),
 chRow = document.createElement("div");
@@ -3359,7 +3379,7 @@ chR.disabled = !chH.canRedo();
 chV.disabled = !
 chH.dirty();
 };
-window.__ssbChPaint = chPaint;
+sschChPaint = chPaint;
 chPaint();
 let et = document.createElement("button");
 et.className = "ch2-reset-btn";
@@ -3408,7 +3428,7 @@ renderMini();
 }
 }) : null;
 if (miniRO) miniRO.observe(mini);
-window.__ssbRenderMini = renderMini;
+sschRenderMini = renderMini;
 renderMini();
 t.__ssbPreviewDispose = () => {
 if (previewIntersection) previewIntersection.disconnect();
@@ -3424,6 +3444,7 @@ setTimeout(V, 500);
         function eb(e, t) {
           let o = document.createElement("div");
           o.id = e;
+          o.dataset.sschOwn = "1";
           o.className = eu;
           o.tabIndex = 0;
           o.setAttribute("role", "button");
@@ -3459,7 +3480,7 @@ setTimeout(V, 500);
               let s = em.nextElementSibling;
               for (; s && s.offsetHeight < 30;) s = s.nextElementSibling;
               let o = em.getBoundingClientRect().top,
-                vb = window.__ssbViewBox(),
+                vb = sschViewBox(),
                 n = s ? s.getBoundingClientRect().top : vb.top + vb.height - 90,
                 a = Math.max(150, n - o - 12) + "px";
               ep.style.maxHeight = a;
@@ -3472,7 +3493,7 @@ setTimeout(V, 500);
             e.classList.add(e$ || "active");
             e.classList.add("mod-tab-is-active");
             e.setAttribute("aria-pressed", "true");
-            if (window.__ssbRequestLayout) window.__ssbRequestLayout();
+            if (sschRequestLayout) sschRequestLayout();
             if (n) n();
             localStorage.setItem("ch2-lastTab", o);
             ef("ui_toggletab");
@@ -3497,7 +3518,7 @@ setTimeout(V, 500);
           clearTimeout(ep.__pmEnter);
           ep.__pmEnter = setTimeout(() => ep.classList.remove("pm-enter"), 400);
           Y();
-          if (window.__ssbRenderMini) window.__ssbRenderMini();
+          if (sschRenderMini) sschRenderMini();
         });
         eh.appendChild(ex);
         let e0 = false;
@@ -3531,7 +3552,7 @@ setTimeout(V, 500);
     }
   };
 
-  let _ssbOwnSel = '#mod-crosshair-section,#mod-settings-footer,[id^="mod-"],[id^="ssb-"],[id^="ch2-"],style,script,link';
+  let _ssbOwnSel = '#mod-crosshair-section,#mod-settings-footer,[id^="mod-"],[id^="ssch-"],[id^="ch2-"],style,script,link';
   function _ssbOwnRec(r) {
     let t = r.target.nodeType === 1 ? r.target : r.target.parentElement;
     if (t && t.closest(_ssbOwnSel)) return true;
@@ -3542,12 +3563,10 @@ setTimeout(V, 500);
     return true;
   }
 
-  if (!document.getElementById('harmonized-ui-overrides')) { const style = document.createElement('style'); style.id = 'harmonized-ui-overrides'; style.textContent = `/* Remove canvas focus outline (white ring on play) */
+  function ensureUiOverrides() { if (!active || document.getElementById('ssch-ui-overrides')) return; const style = document.createElement('style'); style.id = 'ssch-ui-overrides'; style.textContent = `/* Remove canvas focus outline (white ring on play) */
 #canvas, #canvas:focus, #canvas:focus-visible { outline: none !important; -webkit-tap-highlight-color: transparent !important; }
 /* Fix Manage-section button heights */
 /* Force the blue (ch2-profile-btn) and red (ch2-reset-btn) buttons to match */
-#mod-settings-section .ch2-profile-btn,
-#mod-settings-section .ch2-reset-btn,
 .ch2-profile-btn, .ch2-reset-btn { height: 40px !important; font-size: 14px !important; box-sizing: border-box !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; }
 
 #mod-crosshair-section .ch2-preview-col { gap: 0px !important; overflow-y: auto !important; scrollbar-width: none !important; /* Hide scrollbar for a clean look */
@@ -3634,10 +3653,10 @@ big at 1440p/100% as at 720p or 200% scaling. Only elements without their own fo
 .ch2-num { width: 60px !important; }
 .ch2-hex { width: 80px !important; }
 `; (document.head || document.documentElement).appendChild(style); }
-  (function() {
+  function bootScaleModule() {
   "use strict";
-  const REF_BASE_PX = 21.06, VAR_NAME = "--ssb-ui-scale", STYLE_ID = "ssb-ui-scale-style", CH_VAR = "--ssb-ch-scale";
-  const ROOTS = ["#mod-crosshair-section", "#ssb-dialog-panel", "#ssb-toast-stack", "#ssb-global-tooltip"];
+  const REF_BASE_PX = 21.06, VAR_NAME = "--ssch-ui-scale", STYLE_ID = "ssch-ui-scale-style", CH_VAR = "--ssch-ch-scale";
+  const ROOTS = ["#mod-crosshair-section", "#ssch-dialog-panel", "#ssch-toast-stack", "#ssch-global-tooltip"];
   function ensureStyle() {
     let el = document.getElementById(STYLE_ID);
     if (!el) {
@@ -3649,13 +3668,13 @@ big at 1440p/100% as at 720p or 200% scaling. Only elements without their own fo
         "#popupInnards.mod-tab-active { height: min(calc(25em + var(--ss-space-xl) - var(--ss-space-md)), calc(100vh - 330px)); min-height: 0; margin-bottom: var(--ss-space-md) !important; width: min(43.5em, calc(100vw - 6em)) !important; }\n" +
         "#mod-crosshair-section .ch2-check-label input[type=checkbox] { width:1px; height:1px; }\n" +
         "#mod-crosshair-section input:focus-visible ~ .ch2-check-box { outline:3px solid var(--ssb-focus); outline-offset:3px; }\n" +
-        ":is(#mod-crosshair-section,#ssb-dialog-panel) :is(button,input,select):focus-visible, #mod-crosshair-tab:focus-visible { outline:3px solid var(--ssb-focus)!important; outline-offset:2px; }\n" +
+        ":is(#mod-crosshair-section,#ssch-dialog-panel) :is(button,input,select):focus-visible, #mod-crosshair-tab:focus-visible { outline:3px solid var(--ssb-focus)!important; outline-offset:2px; }\n" +
         "#mod-crosshair-section .ch2-control-row, #mod-crosshair-section .ch2-control-right { flex-wrap:wrap; }\n" +
         "#mod-crosshair-section .ch2-label { white-space:normal; }\n" +
         "#mod-crosshair-section .ch2-check-label { position:relative; }\n" +
-        "#ssb-global-tooltip { max-width:min(250px,calc((100vw - 24px) / var(" + VAR_NAME + ", 1)))!important; box-sizing:border-box; overflow-wrap:anywhere; }\n" +
+        "#ssch-global-tooltip { max-width:min(250px,calc((100vw - 24px) / var(" + VAR_NAME + ", 1)))!important; box-sizing:border-box; overflow-wrap:anywhere; }\n" +
         "@container (max-width:520px) { #mod-crosshair-section .ch2-top { flex-direction:column; gap:16px; } #mod-crosshair-section .ch2-preview-col { position:static; width:min(100%,300px); align-self:center; flex:none!important; } #mod-crosshair-section .ch2-right-col { width:100%; } }\n" +
-        "@media (prefers-reduced-motion:reduce) { :is(#mod-crosshair-section,#ssb-dialog-overlay,#ssb-toast-stack) *, #ssb-global-tooltip { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }";
+        "@media (prefers-reduced-motion:reduce) { :is(#mod-crosshair-section,#ssch-dialog-overlay,#ssch-toast-stack) *, #ssch-global-tooltip { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }";
     }
     return el;
   }
@@ -3682,6 +3701,7 @@ big at 1440p/100% as at 720p or 200% scaling. Only elements without their own fo
   }
   let _last = 0, _lastCh = 0;
   function applyScale() {
+    if (!active) return;
     if (document.hidden || document.pointerLockElement) return;
     let base = parseFloat(getComputedStyle(document.documentElement).fontSize);
     let scale = base > 0 ? base / REF_BASE_PX : (window.innerHeight || 1080) / 1080;
@@ -3703,7 +3723,7 @@ big at 1440p/100% as at 720p or 200% scaling. Only elements without their own fo
     if (document.hidden || document.pointerLockElement || frame !== null) return;
     frame = requestAnimationFrame(() => { frame = null; applyScale(); });
   }
-  window.__ssbRequestLayout = requestLayout;
+  sschRequestLayout = requestLayout;
   function cancelLayout() {
     if (frame !== null) cancelAnimationFrame(frame);
     frame = null;
@@ -3757,7 +3777,7 @@ big at 1440p/100% as at 720p or 200% scaling. Only elements without their own fo
     document.addEventListener("pointerlockchange", reconcile);
     window.addEventListener("pagehide", cancelLayout);
     if (document.readyState !== "complete") window.addEventListener("load", requestLayout, { once: true });
-    window.__ssbMenuPoll(() => {
+    sschMenuPoll(() => {
       bindRoots();
       if (_last && !document.documentElement.style.getPropertyValue(VAR_NAME)) {
         _last = 0;
@@ -3765,56 +3785,78 @@ big at 1440p/100% as at 720p or 200% scaling. Only elements without their own fo
       }
     }, 2000);
   }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootScale);
-  else bootScale();
-})();
+  bootScale();
+  }
 
   // ---- Lifecycle, Better HUD Coexistence & Mod Menu Integration ----
-  let active = false;
   function start() {
     if (active || betterHud()) return;
     active = true;
+    ensureTokens();
+    ensureUiOverrides();
+    if (!sschBootedScale) {
+      sschBootedScale = true;
+      bootScaleModule();
+    } else if (sschRequestLayout) {
+      sschRequestLayout();
+    }
+    sschMenuPoll.reconcile();
     V();
     eW();
-    if (!window._modObs) {
-      window._modObs = new MutationObserver(e => {
+    if (!sschModObs) {
+      sschModObs = new MutationObserver(e => {
+        if (!active) return;
         for (let t of e) {
           if (!_ssbOwnRec(t)) {
-            clearTimeout(window._modObsT);
-            window._modObsT = setTimeout(eW, 100);
+            clearTimeout(sschModObsT);
+            sschModObsT = setTimeout(eW, 100);
             return;
           }
         }
       });
     }
     if (document.body || document.documentElement) {
-      window._modObs.observe(document.body || document.documentElement, { childList: true, subtree: true });
+      sschModObs.observe(document.body || document.documentElement, { childList: true, subtree: true });
     }
   }
 
   function stop() {
     if (!active) return;
     active = false;
-    clearTimeout(window._modObsT);
-    if (window._modObs) window._modObs.disconnect();
+    clearTimeout(sschModObsT);
+    clearTimeout(sschRszT);
+    sschMenuPoll.stop();
+    if (sschModObs) sschModObs.disconnect();
+    if (sschSgObs) { sschSgObs.disconnect(); sschSgObs = null; }
+    if (_chIO) { _chIO.disconnect(); _chIO = null; }
+    const tab = document.getElementById("mod-crosshair-tab");
+    const ownTabWasActive = !!(tab && tab.dataset.sschOwn === "1" && tab.classList.contains("mod-tab-is-active"));
     const ep = document.getElementById("mod-crosshair-section");
-    if (ep) {
+    if (ep && ep.dataset.sschOwn === "1") {
       if (ep.__ssbPreviewDispose) ep.__ssbPreviewDispose();
       if (ep.__ssbTabsDispose) ep.__ssbTabsDispose();
       ep.remove();
     }
-    document.getElementById("mod-crosshair-tab")?.remove();
-    document.getElementById("mod-settings-footer")?.remove();
-    document.getElementById("popupInnards")?.classList.remove("mod-tab-active");
-    ["ch2-arm-style", "ch2-dot-style", "ch2-static-style", "ch2-hide-style", "ch2-spec-hide", "ch2-sg-hide"].forEach(id => {
+    if (tab && tab.dataset.sschOwn === "1") tab.remove();
+    const ft = document.getElementById("mod-settings-footer");
+    if (ft && ft.dataset.sschOwn === "1") ft.remove();
+    if (ownTabWasActive) document.getElementById("popupInnards")?.classList.remove("mod-tab-active");
+    [
+      "ssch-tokens", "ssch-ui-style", "ssch-settings-style", "ssch-crosshair-compact",
+      "ssch-ui-overrides", "ssch-ui-scale-style", "ssch-toast-stack", "ssch-dialog-overlay",
+      "ssch-global-tooltip", "ssch-arm-style", "ssch-dot-style", "ssch-static-style",
+      "ssch-hide-style", "ssch-spec-hide", "ssch-sg-hide", "ssch-static-cont"
+    ].forEach(id => {
       document.getElementById(id)?.remove();
     });
-    document.getElementById("ch2-static-cont")?.remove();
+    document.documentElement.style.removeProperty("--ssch-ui-scale");
+    document.documentElement.style.removeProperty("--ssch-ch-scale");
   }
 
   function standDown() {
     if (!betterHud()) return false;
     stop();
+    try { pageWin.ssModMenu?.unregister?.("crosshair-mod"); } catch (e) {}
     return true;
   }
 
@@ -3834,18 +3876,18 @@ big at 1440p/100% as at 720p or 200% scaling. Only elements without their own fo
 
   document.addEventListener("pointerlockchange", () => {
     if (document.pointerLockElement) {
-      window._modObs?.disconnect();
+      sschModObs?.disconnect();
     } else if (active && !document.hidden && document.body) {
-      window._modObs?.observe(document.body, { childList: true, subtree: true });
+      sschModObs?.observe(document.body, { childList: true, subtree: true });
       eW();
     }
   });
 
   document.addEventListener("visibilitychange", () => {
-    clearTimeout(window._modObsT);
-    if (document.hidden) window._modObs?.disconnect();
+    clearTimeout(sschModObsT);
+    if (document.hidden) sschModObs?.disconnect();
     else if (active && !document.pointerLockElement && document.body) {
-      window._modObs?.observe(document.body, { childList: true, subtree: true });
+      sschModObs?.observe(document.body, { childList: true, subtree: true });
       eW();
     }
   });
@@ -3853,13 +3895,13 @@ big at 1440p/100% as at 720p or 200% scaling. Only elements without their own fo
   const boot = () => {
     if (standDown()) return;
     if (document.body) {
-      initTooltip();
       start();
+      initTooltip();
     } else {
       document.addEventListener("DOMContentLoaded", () => {
         if (!standDown()) {
-          initTooltip();
           start();
+          initTooltip();
         }
       }, { once: true });
     }

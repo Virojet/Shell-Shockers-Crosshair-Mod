@@ -8,7 +8,7 @@
 
 [![Install Crosshair Mod](https://img.shields.io/badge/Install_Crosshair_Mod-one_click-2ea44f?style=for-the-badge&logo=tampermonkey&logoColor=white)](https://raw.githubusercontent.com/Virojet/Shell-Shockers-Crosshair-Mod/main/Shell-Shockers-Crosshair-Mod.user.js)
 
-[![Version](https://img.shields.io/badge/version-1.0.0-0E7697?style=flat-square)](#changelog)
+[![Version](https://img.shields.io/badge/version-1.0.1-0E7697?style=flat-square)](#changelog)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](./LICENSE)
 [![Auto-updates](https://img.shields.io/badge/updates-automatic-f79520?style=flat-square)](#updating)
 [![Installs](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fabacus.jasoncameron.dev%2Fget%2Fvirojet-crosshair-mod%2Finstalls&query=%24.value&label=installs&color=2ea44f&style=flat-square)](#privacy)
@@ -188,7 +188,11 @@ Crosshair Mod sends nothing about you, your crosshairs or your settings:
 
 ## Changelog
 
-#### v1.0.0 — current
+#### v1.0.1 — current
+
+- **Cleaner isolation alongside Better HUD:** moved internal helpers, timers, and `MutationObserver` into Crosshair Mod's closure, prefixed all stylesheet/tooltip/overlay IDs with `ssch-`, and scoped `stop()` / stand-down cleanup strictly to Crosshair Mod's own elements while keeping `ch2-*` profile storage compatibility with Better HUD.
+
+#### v1.0.0
 
 - **Initial standalone release:** extracted Better HUD's **Settings ▸ CROSSHAIR** customizer into its own standalone userscript
 - **Arms & Center Dot:** full control over dynamic arms, **Dot** (with independent outline color and width), **Plus** (`+`), and pixel-aligned **Still** static cross

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Shell Shockers Crosshair Mod
 // @namespace    https://github.com/Virojet/Shell-Shockers-Crosshair-Mod
-// @version      1.0.0
+// @version      1.0.1
 // @description  In-game Crosshair Customizer for Shell Shockers: arms, center dot/plus/static cross, outlines, live preview, saved profiles & gallery, undo/redo, and X- / SSB- / Valorant code import & export.
 // @author       Virojet
 // @license      MIT
