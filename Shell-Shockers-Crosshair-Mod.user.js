@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Shell Shockers Crosshair Mod
 // @namespace    https://github.com/Virojet/Shell-Shockers-Crosshair-Mod
-// @version      1.0.2
+// @version      1.0.3
 // @description  In-game Crosshair Customizer for Shell Shockers: arms, center dot/plus/static cross, outlines, live preview, saved profiles & gallery, undo/redo, and X- / SSB- / Valorant code import & export.
 // @author       Virojet
 // @license      MIT
@@ -103,7 +103,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "1.0.2";
+  const VERSION = "1.0.3";
   const pageWin = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
   if (pageWin.__ssCrosshairModLoaded) return;
   pageWin.__ssCrosshairModLoaded = VERSION;
@@ -118,11 +118,36 @@
   let sschChPaint = null, sschChRebuild = null, sschRenderMini = null, sschShotgunDot = null, sschRequestLayout = null;
   let sschRszT = 0, sschYP = 0, sschVLockHook = 0, sschSpecCount = 0;
   let sschGalleryActive = false, sschToggleGallery = null, sschGalleryDirty = false, sschUpdateGallery = null;
-  let sschModObs = null, sschModObsT = 0, sschSgObs = null, sschBootedScale = false;
+  let sschModObs = null, sschModObsT = 0, sschSgObs = null, sschBootedScale = false, sschScaleCtrl = null;
 
   function ef(id) {
     try {
-      (pageWin.BAWK || window.BAWK)?.play?.(id);
+      const b = pageWin.BAWK || window.BAWK;
+      if (!b || typeof b.play !== "function") return;
+      if (b.sounds && !b.sounds[id]) return;
+      const ctx = b.audioCtx || b.ctx;
+      if (ctx && (ctx.state === "suspended" || ctx.state === "interrupted")) {
+        const at = performance.now();
+        let p = null;
+        if (typeof b.resume === "function") {
+          try { p = b.resume(); } catch (e) {}
+        }
+        if (typeof ctx.resume === "function") {
+          try {
+            const p2 = ctx.resume();
+            if (!p) p = p2;
+            else if (p2) p = Promise.all([Promise.resolve(p), Promise.resolve(p2)]);
+          } catch (e) {}
+        }
+        Promise.resolve(p).then(() => {
+          if (!active) return;
+          if (ctx.state === "running" && performance.now() - at <= 400) {
+            try { b.play(id); } catch (e) {}
+          }
+        }).catch(() => {});
+        return;
+      }
+      b.play(id);
     } catch (e) {}
   }
 
@@ -137,7 +162,21 @@ s.textContent = ":root{" +
 "--ssb-red:#d82727;--ssb-red-hi:#ec4343;--ssb-red-shadow:#901414;--ssb-red-shadow-hi:#ab1b1b;" +
 "--ssb-muted:#216a80;--ssb-deep:#0d3d4f;--ssb-line:#b0d8e8;" +
 "--ssb-card:#b5e8f7;--ssb-card-hi:#cbf2fc;--ssb-card-shadow:#80b8c8;--ssb-card-shadow-hi:#99cddc;" +
-"--ssb-accent:#0E7697;--ssb-focus:#a34d00;--ssb-radius:8px;--ssb-gap:12px;}";
+"--ssb-accent:#0E7697;--ssb-focus:#a34d00;--ssb-radius:8px;--ssb-gap:12px;" +
+"--ssb-surface:oklab(from var(--ssb-panel) calc(l + 0.06 + clamp(0, (l - 0.5) * 100, 1) * (1 - l)) calc(a * clamp(0, (0.5 - l) * 100, 1)) calc(b * clamp(0, (0.5 - l) * 100, 1)));" +
+"--ssb-surface-hi:oklab(from var(--ssb-panel) calc(l + 0.11 + clamp(0, (l - 0.5) * 100, 1) * (0.985 - l)) calc(a * (0.14 + 0.86 * clamp(0, (0.5 - l) * 100, 1))) calc(b * (0.14 + 0.86 * clamp(0, (0.5 - l) * 100, 1))));" +
+"--ssb-surface-soft:oklab(from var(--ssb-panel) calc(l + 0.05 + clamp(0, (l - 0.5) * 100, 1) * (1 - l)) calc(a * clamp(0, (0.5 - l) * 100, 1)) calc(b * clamp(0, (0.5 - l) * 100, 1)) / 0.9);" +
+"--ssb-surface-tint:oklab(from var(--ssb-panel) calc(l + 0.05 + clamp(0, (l - 0.5) * 100, 1) * (1 - l)) calc(a * clamp(0, (0.5 - l) * 100, 1)) calc(b * clamp(0, (0.5 - l) * 100, 1)) / calc(0.54 + 0.36 * clamp(0, (0.5 - l) * 100, 1)));" +
+"--ssb-glass:oklab(from var(--ssb-panel) calc(l + 0.05 + clamp(0, (l - 0.5) * 100, 1) * (1 - l)) calc(a * clamp(0, (0.5 - l) * 100, 1)) calc(b * clamp(0, (0.5 - l) * 100, 1)) / calc(0.24 + 0.54 * clamp(0, (0.5 - l) * 100, 1)));" +
+"--ssb-glass-hi:oklab(from var(--ssb-panel) calc(l + 0.10 + clamp(0, (l - 0.5) * 100, 1) * (1 - l)) calc(a * clamp(0, (0.5 - l) * 100, 1)) calc(b * clamp(0, (0.5 - l) * 100, 1)) / calc(0.42 + 0.44 * clamp(0, (0.5 - l) * 100, 1)));" +
+"--ssb-glass-edge:oklab(from var(--ssb-panel) calc(0.62 + clamp(0, (l - 0.5) * 100, 1) * 0.38) calc(a * clamp(0, (0.5 - l) * 100, 1)) calc(b * clamp(0, (0.5 - l) * 100, 1)) / calc(0.22 + 0.28 * clamp(0, (0.5 - l) * 100, 1)));" +
+"--ssb-code-bg:oklab(from var(--ssb-panel) calc(max(0.12, l - 0.06) + clamp(0, (l - 0.5) * 100, 1) * (1 - max(0.12, l - 0.06))) calc(a * clamp(0, (0.5 - l) * 100, 1)) calc(b * clamp(0, (0.5 - l) * 100, 1)) / 0.75);" +
+"--ssb-foot-bg:oklab(from var(--ssb-panel) clamp(0, (l - 0.5) * 100, 1) 0 0 / 0.18);" +
+"--ssb-head-bg:oklab(from var(--ssb-panel) max(0.16, calc(l - 0.06 - clamp(0, (l - 0.5) * 100, 1) * 0.16)) calc(a * (1 + clamp(0, (l - 0.5) * 100, 1) * 0.28)) calc(b * (1 + clamp(0, (l - 0.5) * 100, 1) * 0.5)));" +
+"--ssb-head-kicker:oklab(from var(--ssb-panel) 0.93 calc(a * 0.7) calc(b * 0.7));" +
+"--ssb-btn-primary:oklab(from var(--ssb-panel) max(0.24, calc(l - 0.02 - clamp(0, (l - 0.5) * 100, 1) * 0.29)) calc(a * (1 + clamp(0, (l - 0.5) * 100, 1) * 0.08)) calc(b * (1 + clamp(0, (l - 0.5) * 100, 1) * 0.35)));" +
+"--ssb-dialog-bg:linear-gradient(var(--ssb-head-bg),color-mix(in srgb,var(--ssb-head-bg) 35%,var(--ssb-panel)) 45%,var(--ssb-panel));" +
+"--ssb-dlg-shadow:color-mix(in srgb,var(--ssb-head-bg) 90%,transparent);}";
 (document.head || document.documentElement).appendChild(s);
 }
 ! function() {
@@ -221,11 +260,11 @@ return register;
 })();
   const sschUI = (function() {
 var CSS = `#ssch-dialog-overlay { position:fixed; inset:0; z-index:2147483647; display:flex; align-items:center; justify-content:center; padding:18px; box-sizing:border-box; background:rgba(7,39,52,0.55); backdrop-filter:blur(2px); font-family:"Nunito",system-ui,sans-serif; }
-#ssch-dialog-panel { width:min(470px,100%); box-sizing:border-box; padding:16px 22px 20px; border:4px solid var(--ssb-ink); border-radius:10.5px; background:linear-gradient(#1192bc,#3ea2c7 30%,#5bb2d2 55%,#75c3de 78%,#8dd3ea); box-shadow:0 18px 42px rgba(0,0,0,0.36); text-align:center; animation:ssb-pop-in 0.14s ease; }
+#ssch-dialog-panel { width:min(470px,100%); box-sizing:border-box; padding:16px 22px 20px; border:4px solid var(--ssb-ink); border-radius:10.5px; background:var(--ssb-dialog-bg,linear-gradient(#1192bc,#3ea2c7 30%,#5bb2d2 55%,#75c3de 78%,#8dd3ea)); box-shadow:0 18px 42px rgba(0,0,0,0.36); text-align:center; animation:ssb-pop-in 0.14s ease; }
 #ssch-dialog-panel * { box-sizing:border-box; font-size:inherit; letter-spacing:normal; }
-#ssch-dialog-panel .ssb-dlg-title { margin:0 0 12px; font-family:"Sigmar One",sans-serif; font-weight:normal; font-size:26px; line-height:1.15; color:#fff; text-transform:uppercase; text-shadow:rgba(11,147,189,0.9) 3px 3px 0; }
+#ssch-dialog-panel .ssb-dlg-title { margin:0 0 12px; font-family:"Sigmar One",sans-serif; font-weight:normal; font-size:26px; line-height:1.15; color:#fff; text-transform:uppercase; text-shadow:var(--ssb-dlg-shadow,rgba(11,147,189,0.9)) 3px 3px 0; }
 #ssch-dialog-panel .ssb-dlg-text { margin:0 0 14px; font-size:16px; font-weight:800; line-height:1.35; color:#fff; text-shadow:rgba(0,0,0,0.3) 1px 1px 0; white-space:pre-line; overflow-wrap:anywhere; }
-#ssch-dialog-panel .ssb-dlg-input { display:block; width:100%; height:42px; margin:0; padding:0 12px; border:3px solid var(--ssb-ink); border-radius:8px; background:#fff; color:var(--ssb-ink); font-family:"Nunito",system-ui,sans-serif; font-size:17px; font-weight:800; text-align:left; outline:none; }
+#ssch-dialog-panel .ssb-dlg-input { display:block; width:100%; height:42px; margin:0; padding:0 12px; border:3px solid var(--ssb-ink); border-radius:8px; background:var(--ssb-surface,#fff); color:var(--ssb-ink); font-family:"Nunito",system-ui,sans-serif; font-size:17px; font-weight:800; text-align:left; outline:none; }
 #ssch-dialog-panel .ssb-dlg-input:focus { border-color:var(--ssb-orange); }
 #ssch-dialog-panel .ssb-dlg-input[readonly] { font-family:Consolas,"Courier New",monospace; font-size:15px; font-weight:700; }
 #ssch-dialog-panel .ssb-dlg-err:not(:empty) { display:inline-block; margin-top:8px; padding:4px 10px; border-radius:6px; background:#e81616; color:#fff; font-size:14px; font-weight:800; box-shadow:inset 0 -2px 0 rgba(0,0,0,0.18); }
@@ -244,7 +283,7 @@ var CSS = `#ssch-dialog-overlay { position:fixed; inset:0; z-index:2147483647; d
 #ssch-toast-stack .ssb-toast { pointer-events:auto; cursor:pointer; max-width:min(540px,92vw); box-sizing:border-box; padding:10px 16px; border:3px solid var(--ssb-blue); border-radius:10px; background:var(--ssb-panel); color:var(--ssb-ink); font-size:15px; font-weight:800; line-height:1.3; text-align:center; white-space:pre-line; box-shadow:0 8px 22px rgba(0,0,0,0.3); animation:ssb-toast-in 0.16s ease; transition:opacity 0.2s; }
 #ssch-toast-stack .ssb-toast-success .ssb-toast-text::before { content:"\\2713"; display:inline-block; width:20px; height:20px; margin-right:8px; border-radius:50%; background:#13ba65; color:#fff; font-size:13px; line-height:20px; text-align:center; vertical-align:1px; }
 #ssch-toast-stack .ssb-toast-error { background:#ffe1e1; border-color:var(--ssb-red); color:#8a1414; }
-#ssch-toast-stack .ssb-toast-code { margin-top:6px; padding:5px 8px; border-radius:6px; background:rgba(255,255,255,0.75); font-family:Consolas,"Courier New",monospace; font-size:13px; font-weight:700; white-space:normal; overflow-wrap:anywhere; user-select:text; cursor:text; }
+#ssch-toast-stack .ssb-toast-code { margin-top:6px; padding:5px 8px; border-radius:6px; background:var(--ssb-code-bg,rgba(255,255,255,0.75)); font-family:Consolas,"Courier New",monospace; font-size:13px; font-weight:700; white-space:normal; overflow-wrap:anywhere; user-select:text; cursor:text; }
 #ssch-toast-stack .ssb-toast-out { opacity:0; }.ssb-new-pill { display:inline-block; margin-left:8px; padding:0; background:none; color:#e8590c; font-family:"Nunito",system-ui,sans-serif; font-size:11px; font-weight:900; font-style:italic; letter-spacing:0.6px; line-height:1; vertical-align:super; pointer-events:none; cursor:default; flex-shrink:0; }
 @keyframes ssb-pop-in { from { opacity:0; transform:scale(0.96); } to { opacity:1; transform:none; } }
 @keyframes ssb-toast-in { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:none; } }
@@ -1688,7 +1727,7 @@ let tooltipEl = document.createElement("div");
 if (document.getElementById("ssch-global-tooltip")) return;
 tooltipEl.id = "ssch-global-tooltip";
 tooltipEl.style.cssText =
-"position:fixed;display:none;z-index:2147483647;background:#ffffff;color:#0C576F;padding:8px 12px;border-radius:8px;border:2px solid #2db8d4;font-family:'Nunito',system-ui,sans-serif;font-size:13px;font-weight:700;max-width:250px;box-shadow:0 4px 15px rgba(0,0,0,0.25);pointer-events:none;line-height:1.3;opacity:0;transition:opacity 0.12s cubic-bezier(0.4,0,0.2,1);";
+"position:fixed;display:none;z-index:2147483647;background:var(--ssb-surface,#ffffff);color:var(--ssb-ink,#0C576F);padding:8px 12px;border-radius:8px;border:2px solid var(--ssb-blue-hi,#2db8d4);font-family:'Nunito',system-ui,sans-serif;font-size:13px;font-weight:700;max-width:250px;box-shadow:0 4px 15px rgba(0,0,0,0.25);pointer-events:none;line-height:1.3;opacity:0;transition:opacity 0.12s cubic-bezier(0.4,0,0.2,1);";
 document.body.appendChild(
 tooltipEl
 );
@@ -1816,19 +1855,19 @@ n.textContent = `
 #mod-crosshair-section .ch2-color { width: 54px; height: 44px; border:none !important; border-radius: 10px; padding: 0; cursor: pointer; flex-shrink: 0; background: none; }
 #mod-crosshair-section .ch2-color::-webkit-color-swatch-wrapper { padding: 0; }
 #mod-crosshair-section .ch2-color::-webkit-color-swatch { border: none; border-radius: 10px; }
-#mod-crosshair-section .ch2-hex { width: 80px; padding: 4px 8px; border:none !important; border-radius: 10px; background: #ffffff !important; color: var(--ssb-ink) !important; font-family: "Nunito", system-ui, sans-serif !important; font-size: 14px; font-weight: 700; text-align: center; outline: none; }
+#mod-crosshair-section .ch2-hex { width: 80px; padding: 4px 8px; border:none !important; border-radius: 10px; background: var(--ssb-surface, #ffffff) !important; color: var(--ssb-ink) !important; font-family: "Nunito", system-ui, sans-serif !important; font-size: 14px; font-weight: 700; text-align: center; outline: none; }
 #mod-crosshair-section .ch2-hex:focus { border:none !important; }
 #mod-crosshair-section .ch2-slider-wrap { margin-bottom: 20px; }
 #mod-crosshair-section .ch2-slider-lrow { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-#mod-crosshair-section .ch2-slider { -webkit-appearance: none; width: 100%; height: 6px; border-radius: 5px; background: #ffffff !important; border: 1px solid rgba(12,87,111,0.15); outline: none; cursor: pointer; }
+#mod-crosshair-section .ch2-slider { -webkit-appearance: none; width: 100%; height: 6px; border-radius: 5px; background: var(--ssb-surface, #ffffff) !important; border: 1px solid rgba(12,87,111,0.15); outline: none; cursor: pointer; }
 #mod-crosshair-section .ch2-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 21px !important; height: 21px !important; border-radius: 50%; background: var(--ssb-yolk) !important; border: 4.5px solid #ffffff !important; box-shadow: 0 1px 4px rgba(0,0,0,0.3); cursor: pointer; }
 #mod-crosshair-section .ch2-slider::-moz-range-thumb { width: 21px !important; height: 21px !important; border-radius: 50%; background: var(--ssb-yolk) !important; border: 4.5px solid #ffffff !important; box-shadow: 0 1px 4px rgba(0,0,0,0.3); cursor: pointer; }
-#mod-crosshair-section .ch2-num { width: 60px; padding: 4px 8px; border:none !important; border-radius: 10px; background: #ffffff !important; color: var(--ssb-ink) !important; font-family: "Nunito", system-ui, sans-serif !important; font-size: 14px; font-weight: 700; text-align: center; outline: none; -moz-appearance: textfield; }
+#mod-crosshair-section .ch2-num { width: 60px; padding: 4px 8px; border:none !important; border-radius: 10px; background: var(--ssb-surface, #ffffff) !important; color: var(--ssb-ink) !important; font-family: "Nunito", system-ui, sans-serif !important; font-size: 14px; font-weight: 700; text-align: center; outline: none; -moz-appearance: textfield; }
 #mod-crosshair-section .ch2-num::-webkit-outer-spin-button, #mod-crosshair-section .ch2-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 #mod-crosshair-section .ch2-num:focus { border:none !important; }
 #mod-crosshair-section .ch2-check-label { display: flex; align-items: center; gap: 20px; cursor: pointer; user-select: none; margin-bottom: 10px; }
 #mod-crosshair-section .ch2-check-label input[type=checkbox] { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
-#mod-crosshair-section .ch2-check-box { width: 36px; height: 36px; border-radius: 9px; background: #ffffff !important; opacity: 1 !important; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+#mod-crosshair-section .ch2-check-box { width: 36px; height: 36px; border-radius: 9px; background: var(--ssb-surface, #ffffff) !important; opacity: 1 !important; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 #mod-crosshair-section .ch2-check-label input:checked ~ .ch2-check-box::after { content: ''; display: block; width: 9px; height: 18px; border: 5px solid var(--ssb-blue); border-top: none; border-left: none; transform: rotate(45deg); margin-top: -4px; }
 #mod-crosshair-section .ch2-check-text { font-family:"Nunito", system-ui, sans-serif !important; font-size: 22px; font-weight: 700; color: var(--ssb-blue); line-height: 1.2; }
 #mod-crosshair-section .ch2-shape-row { display: flex; gap: 16px; margin-bottom: 24px; }
@@ -1905,10 +1944,10 @@ wider-than-tall screens; all five tabs share the strip equally and may shrink be
 .mod-native-dim { opacity: 0.45 !important; transition: opacity 0.15s; }
 
 #popupInnards.mod-tab-active {
---pm-glass: rgba(255,255,255,0.24); --pm-glass-hi: rgba(255,255,255,0.42); --pm-edge: rgba(255,255,255,0.5);
---pm-sub: rgba(12,87,111,0.72); --pm-lift: 0 10px 26px rgba(8,62,84,0.16);
+--pm-glass: var(--ssb-glass, rgba(255,255,255,0.24)); --pm-glass-hi: var(--ssb-glass-hi, rgba(255,255,255,0.42)); --pm-edge: var(--ssb-glass-edge, rgba(255,255,255,0.5));
+--pm-sub: color-mix(in srgb, var(--ssb-ink) 72%, transparent); --pm-lift: 0 10px 26px rgba(8,62,84,0.16);
 --pm-orange: linear-gradient(180deg,#ffb23f 0%,#ff961d 100%); --pm-orange-edge: #cf700c;
---pm-line: rgba(12,87,111,0.1); --pm-field: rgba(255,255,255,0.72);
+--pm-line: color-mix(in srgb, var(--ssb-ink) 10%, transparent); --pm-field: var(--ssb-surface-tint, rgba(255,255,255,0.72));
 }
 :is(#popupInnards.mod-tab-active:has(> #mod-settings-section:not([style*="display: none"])) > #mod-top-bar, #popupInnards.mod-tab-active:has(> #mod-settings-section:not([style*="display: none"])) > #mod-settings-section.ssb-paged, #popupInnards > #mod-crosshair-section :is(.ch2-right-col, .ch2-top)) { scrollbar-width:auto !important; scrollbar-color:auto !important; }
 :is(#popupInnards.mod-tab-active:has(> #mod-settings-section:not([style*="display: none"])) > #mod-top-bar, #popupInnards.mod-tab-active:has(> #mod-settings-section:not([style*="display: none"])) > #mod-settings-section.ssb-paged, #popupInnards > #mod-crosshair-section :is(.ch2-right-col, .ch2-top))::-webkit-scrollbar { width:6px; height:6px; }
@@ -1930,9 +1969,9 @@ elsewhere they don't fade). The Crosshair settings get the same rule further dow
 grid-column:1 / -1; grid-row:2; zoom:var(--ssch-ui-scale, 1);
 display:flex !important; flex-wrap:nowrap; align-items:center; justify-content:flex-start !important; gap:12px !important;
 margin:0 !important; padding:9px 14px !important; min-width:0;
-border:1px solid rgba(255,255,255,0.6) !important; border-radius:16px;
-background:linear-gradient(180deg, rgba(232,249,254,0.72), rgba(210,241,251,0.82));
-box-shadow:inset 0 1px 0 rgba(255,255,255,0.85), 0 8px 22px rgba(8,62,84,0.12);
+border:1px solid var(--pm-edge) !important; border-radius:16px;
+background:var(--ssb-surface-soft, linear-gradient(180deg, rgba(232,249,254,0.72), rgba(210,241,251,0.82)));
+box-shadow:inset 0 1px 0 var(--pm-edge), 0 8px 22px rgba(8,62,84,0.12);
 }
 :is(#popupInnards.mod-tab-active:has(> #mod-settings-section:not([style*="display: none"])), #popupInnards.mod-tab-active:has(> #mod-crosshair-section:not([style*="display: none"]))) > #mod-settings-footer .mod-footer-version {
 display:inline-flex; align-items:center; gap:8px; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
@@ -1945,8 +1984,8 @@ box-shadow:0 0 0 1.5px rgba(12,87,111,0.22), 0 1px 3px rgba(8,62,84,0.25);
 }
 :is(#popupInnards.mod-tab-active:has(> #mod-settings-section:not([style*="display: none"])), #popupInnards.mod-tab-active:has(> #mod-crosshair-section:not([style*="display: none"]))) > #mod-settings-footer .mod-footer-version:hover { color:var(--ssb-blue); text-decoration:underline; }
 :is(#popupInnards.mod-tab-active:has(> #mod-settings-section:not([style*="display: none"])), #popupInnards.mod-tab-active:has(> #mod-crosshair-section:not([style*="display: none"]))) > #mod-settings-footer .mod-footer-mid { margin-left:auto; flex-wrap:nowrap; }
-:is(#popupInnards.mod-tab-active:has(> #mod-settings-section:not([style*="display: none"])), #popupInnards.mod-tab-active:has(> #mod-crosshair-section:not([style*="display: none"]))) > #mod-settings-footer .mod-footer-btn { height:30px; border-width:2px; border-radius:9px; background:rgba(255,255,255,0.7); font-size:13px !important; box-shadow:0 1px 0 rgba(255,255,255,0.8) inset, 0 2px 5px rgba(8,62,84,0.1); }
-:is(#popupInnards.mod-tab-active:has(> #mod-settings-section:not([style*="display: none"])), #popupInnards.mod-tab-active:has(> #mod-crosshair-section:not([style*="display: none"]))) > #mod-settings-footer .mod-footer-btn:hover { background:#fff; }
+:is(#popupInnards.mod-tab-active:has(> #mod-settings-section:not([style*="display: none"])), #popupInnards.mod-tab-active:has(> #mod-crosshair-section:not([style*="display: none"]))) > #mod-settings-footer .mod-footer-btn { height:30px; border-width:2px; border-radius:9px; background:var(--ssb-surface-tint, rgba(255,255,255,0.7)); font-size:13px !important; box-shadow:0 1px 0 var(--pm-edge) inset, 0 2px 5px rgba(8,62,84,0.1); }
+:is(#popupInnards.mod-tab-active:has(> #mod-settings-section:not([style*="display: none"])), #popupInnards.mod-tab-active:has(> #mod-crosshair-section:not([style*="display: none"]))) > #mod-settings-footer .mod-footer-btn:hover { background:var(--ssb-surface, #fff); }
 :is(#popupInnards.mod-tab-active:has(> #mod-settings-section:not([style*="display: none"])), #popupInnards.mod-tab-active:has(> #mod-crosshair-section:not([style*="display: none"]))) > #mod-settings-footer #ssb-update-status, :is(#popupInnards.mod-tab-active:has(> #mod-settings-section:not([style*="display: none"])), #popupInnards.mod-tab-active:has(> #mod-crosshair-section:not([style*="display: none"]))) > #mod-settings-footer #ssb-update-status .ssb-upd-go { font-size:13px !important; }
 :is(#popupInnards.mod-tab-active:has(> #mod-settings-section:not([style*="display: none"])), #popupInnards.mod-tab-active:has(> #mod-crosshair-section:not([style*="display: none"]))) > #mod-settings-footer > a { flex:none; font-size:13px !important; font-weight:900; white-space:nowrap; }
 /* ---- CROSSHAIR tab: preview + profiles in a frosted panel, settings laid out like a MODS page ---- */
@@ -1961,8 +2000,8 @@ box-shadow:0 0 0 1.5px rgba(12,87,111,0.22), 0 1px 3px rgba(8,62,84,0.25);
 #popupInnards > #mod-crosshair-section .ch2-preview-col {
 flex:0 0 38% !important; min-width:0; position:static !important; display:flex !important; flex-direction:column;
 overflow-x:hidden !important; overflow-y:auto !important; scrollbar-width:none !important; box-sizing:border-box; padding:14px !important;
-border:1px solid var(--pm-edge); border-radius:18px; background:linear-gradient(180deg, rgba(255,255,255,0.32), rgba(255,255,255,0.14));
-box-shadow:inset 0 1px 0 rgba(255,255,255,0.65), var(--pm-lift);
+border:1px solid var(--pm-edge); border-radius:18px; background:linear-gradient(180deg, var(--pm-glass-hi), var(--pm-glass));
+box-shadow:inset 0 1px 0 var(--pm-edge), var(--pm-lift);
 }
 #popupInnards > #mod-crosshair-section .ch2-preview-col::-webkit-scrollbar { display:none; }
 #popupInnards > #mod-crosshair-section .ch2-preview-col .ch2-group-card { margin:0 !important; padding:0 !important; border:0 !important; border-radius:0 !important; background:none !important; box-shadow:none !important; }
@@ -1997,7 +2036,7 @@ border:1px solid rgba(12,87,111,0.16) !important; border-radius:14px !important;
 #popupInnards > #mod-crosshair-section .ch2-card-profiles > .ch2-icon-bar { grid-area:bar; }
 /* Profile tools: the toolbar and Undo / Redo / Revert share one white panel, split by an inset hairline. The second
 row uses the toolbar's own button look (transparent, blue glyph, tinted on hover), so both rows line up. */
-#popupInnards > #mod-crosshair-section .ch2-card-profiles > .ch2-prof-tools { grid-area:bar; min-width:0; margin:10px 0 0; border:1px solid rgba(255,255,255,0.78); border-radius:14px; background:linear-gradient(180deg, rgba(255,255,255,0.78) 0%, rgba(255,255,255,0.52) 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.95), inset 0 -1px 0 rgba(14,118,151,0.14), 0 1px 2px rgba(8,62,84,0.12), 0 8px 18px rgba(8,62,84,0.16); }
+#popupInnards > #mod-crosshair-section .ch2-card-profiles > .ch2-prof-tools { grid-area:bar; min-width:0; margin:10px 0 0; border:1px solid var(--pm-edge); border-radius:14px; background:var(--ssb-surface-tint, linear-gradient(180deg, rgba(255,255,255,0.78) 0%, rgba(255,255,255,0.52) 100%)); box-shadow:inset 0 1px 0 var(--pm-edge), inset 0 -1px 0 var(--pm-line), 0 1px 2px rgba(8,62,84,0.12), 0 8px 18px rgba(8,62,84,0.16); }
 #popupInnards > #mod-crosshair-section .ch2-prof-tools > .ch2-icon-bar { margin:0 !important; border-radius:13px 13px 0 0 !important; background:transparent !important; box-shadow:none !important; }
 #popupInnards > #mod-crosshair-section .ch2-hist-row { position:relative; display:flex; align-items:center; gap:2px; height:40px; padding:0 4px; box-sizing:border-box; container-type:inline-size; }
 #popupInnards > #mod-crosshair-section .ch2-hist-row::before { content:""; position:absolute; top:0; left:10px; right:10px; height:1px; background:linear-gradient(90deg, rgba(14,118,151,0), rgba(14,118,151,0.24) 16%, rgba(14,118,151,0.24) 84%, rgba(14,118,151,0)); box-shadow:0 1px 0 rgba(255,255,255,0.75); }
@@ -2028,11 +2067,11 @@ font-size:13px !important; font-weight:900 !important; letter-spacing:0.1px !imp
 #popupInnards > #mod-crosshair-section .ch2-mini-row { margin:10px 0 0 !important; }
 #popupInnards > #mod-crosshair-section .ch2-mini-tile { border:2px solid #fff !important; border-radius:10px !important; box-shadow:0 2px 6px rgba(8,62,84,0.16) !important; transition:transform 0.12s, box-shadow 0.12s; }
 #popupInnards > #mod-crosshair-section .ch2-mini-tile.selected { box-shadow:0 0 0 2.5px #ff981f, 0 4px 10px rgba(247,147,30,0.35) !important; }
-#popupInnards > #mod-crosshair-section .ch2-mini-more { border:2px solid #fff !important; border-radius:10px !important; background:rgba(255,255,255,0.55) !important; box-shadow:0 2px 6px rgba(8,62,84,0.16) !important; color:var(--ssb-ink) !important; text-shadow:none !important; }
-#popupInnards > #mod-crosshair-section .ch2-mini-more:hover { background:#fff !important; }
+#popupInnards > #mod-crosshair-section .ch2-mini-more { border:2px solid var(--pm-edge) !important; border-radius:10px !important; background:var(--ssb-surface-tint, rgba(255,255,255,0.55)) !important; box-shadow:0 2px 6px rgba(8,62,84,0.16) !important; color:var(--ssb-ink) !important; text-shadow:none !important; }
+#popupInnards > #mod-crosshair-section .ch2-mini-more:hover { background:var(--ssb-surface, #fff) !important; }
 #popupInnards > #mod-crosshair-section .ch2-icon-bar {
 height:42px; margin:10px 0 0 !important; padding:0 6px 0 4px !important; gap:2px !important; box-sizing:border-box !important; border:0 !important; border-radius:12px !important;
-background:linear-gradient(180deg, rgba(255,255,255,0.78) 0%, rgba(255,255,255,0.52) 100%) !important; box-shadow:inset 0 1px 0 rgba(255,255,255,0.95), inset 0 -1px 0 rgba(14,118,151,0.14), 0 1px 2px rgba(8,62,84,0.12), 0 8px 18px rgba(8,62,84,0.16) !important;
+background:var(--ssb-surface-tint, linear-gradient(180deg, rgba(255,255,255,0.78) 0%, rgba(255,255,255,0.52) 100%)) !important; box-shadow:inset 0 1px 0 var(--pm-edge), inset 0 -1px 0 var(--pm-line), 0 1px 2px rgba(8,62,84,0.12), 0 8px 18px rgba(8,62,84,0.16) !important;
 }
 #popupInnards > #mod-crosshair-section .ch2-profile-select { height:34px; padding:0 4px 0 8px !important; font-size:14px !important; font-weight:800 !important; }
 #popupInnards > #mod-crosshair-section .ch2-icon-divider { height:20px !important; margin:0 4px !important; background:rgba(14,118,151,0.18) !important; }
@@ -2105,7 +2144,7 @@ border:0 !important; border-radius:50%; background:#fff; box-shadow:0 2px 5px rg
 #popupInnards > #mod-crosshair-section .ch2-check-label input:checked ~ .ch2-check-box::after { transform:translateX(20px) !important; }
 
 /* Colors: swatch and hex share one white field, like the MODS number boxes */
-#popupInnards > #mod-crosshair-section .ch2-control-right { flex-wrap:nowrap !important; gap:2px !important; height:36px; box-sizing:border-box; padding:0 4px; border-radius:10px; background:#fff; box-shadow:inset 0 1px 3px rgba(8,62,84,0.16); }
+#popupInnards > #mod-crosshair-section .ch2-control-right { flex-wrap:nowrap !important; gap:2px !important; height:36px; box-sizing:border-box; padding:0 4px; border-radius:10px; background:var(--ssb-surface, #fff); box-shadow:inset 0 1px 3px rgba(8,62,84,0.16); }
 #popupInnards > #mod-crosshair-section .ch2-color { flex:none; width:30px !important; height:26px !important; border-radius:7px !important; }
 #popupInnards > #mod-crosshair-section .ch2-color::-webkit-color-swatch { border:1px solid rgba(0,0,0,0.12); border-radius:7px; }
 #popupInnards > #mod-crosshair-section .ch2-hex { width:68px !important; height:28px !important; padding:0 4px !important; border:0 !important; border-radius:6px !important; background:transparent !important; font-size:14px !important; font-weight:700 !important; }
@@ -2114,14 +2153,14 @@ border:0 !important; border-radius:50%; background:#fff; box-shadow:0 2px 5px rg
 #popupInnards > #mod-crosshair-section .ch2-slider-wrap { display:grid; grid-template-columns:110px 28px minmax(0, 1fr) 28px auto; column-gap:8px; align-items:center; }
 #popupInnards > #mod-crosshair-section .ch2-slider-lrow { display:contents !important; }
 #popupInnards > #mod-crosshair-section .ch2-slider-wrap .ch2-label { grid-area:1 / 1; min-width:0; }
-#popupInnards > #mod-crosshair-section .ch2-slider-wrap::before, #popupInnards > #mod-crosshair-section .ch2-slider-wrap::after { font-size:11px; font-weight:700; line-height:1; color:#216a80; opacity:0.75; white-space:nowrap; }
+#popupInnards > #mod-crosshair-section .ch2-slider-wrap::before, #popupInnards > #mod-crosshair-section .ch2-slider-wrap::after { font-size:11px; font-weight:700; line-height:1; color:var(--ssb-muted, #216a80); opacity:0.75; white-space:nowrap; }
 #popupInnards > #mod-crosshair-section .ch2-slider-wrap::before { content:attr(data-min); grid-area:1 / 2; text-align:right; }
 #popupInnards > #mod-crosshair-section .ch2-slider-wrap::after { content:attr(data-max); grid-area:1 / 4; text-align:left; }
-#popupInnards > #mod-crosshair-section .ch2-slider { grid-area:1 / 3; width:100% !important; height:10px !important; margin:0; border:1px solid rgba(12,87,111,0.15) !important; border-radius:5px !important; background:#fff !important; }
+#popupInnards > #mod-crosshair-section .ch2-slider { grid-area:1 / 3; width:100% !important; height:10px !important; margin:0; border:1px solid rgba(12,87,111,0.15) !important; border-radius:5px !important; background:var(--ssb-surface, #fff) !important; }
 #popupInnards > #mod-crosshair-section .ch2-slider::-webkit-slider-thumb { width:21px !important; height:21px !important; margin-top:-7px !important; box-sizing:border-box !important; border:4.5px solid #fff !important; border-radius:50% !important; background:var(--ssb-yolk) !important; box-shadow:0 1px 4px rgba(0,0,0,0.35) !important; }
 #popupInnards > #mod-crosshair-section .ch2-slider::-moz-range-thumb { width:21px !important; height:21px !important; box-sizing:border-box !important; border:4.5px solid #fff !important; border-radius:50% !important; background:var(--ssb-yolk) !important; box-shadow:0 1px 4px rgba(0,0,0,0.35) !important; }
 #popupInnards > #mod-crosshair-section .ch2-slider-wrap .ch2-num { grid-area:1 / 5; }
-#popupInnards > #mod-crosshair-section .ch2-num { width:64px !important; height:36px !important; box-sizing:border-box; padding:0 6px !important; border:0 !important; border-radius:10px !important; background:#fff !important; box-shadow:inset 0 1px 3px rgba(8,62,84,0.16); font-size:15px !important; font-weight:700 !important; }
+#popupInnards > #mod-crosshair-section .ch2-num { width:64px !important; height:36px !important; box-sizing:border-box; padding:0 6px !important; border:0 !important; border-radius:10px !important; background:var(--ssb-surface, #fff) !important; box-shadow:inset 0 1px 3px rgba(8,62,84,0.16); font-size:15px !important; font-weight:700 !important; }
 
 /* Dot / Plus / Still: a segmented control, with a hairline above and below like the rows */
 #popupInnards > #mod-crosshair-section .ch2-shape-row { gap:4px !important; margin:10px 0 !important; padding:4px; border-radius:13px; background:rgba(12,87,111,0.1); box-shadow:inset 0 1px 3px rgba(8,62,84,0.14); }
@@ -2144,7 +2183,7 @@ box-shadow:inset 0 1px 0 rgba(255,255,255,0.45), inset 0 -2px 0 rgba(0,0,0,0.12)
 The label fills the card, so the whole card is the click target. */
 #popupInnards > #mod-crosshair-section .ch2-right-col .ch2-card-enable { transition:background 0.15s, border-color 0.15s, box-shadow 0.15s; }
 #popupInnards > #mod-crosshair-section .ch2-right-col .ch2-card-enable:hover { background:var(--pm-glass-hi) !important; box-shadow:inset 0 1px 0 rgba(255,255,255,0.6), 0 8px 18px rgba(8,62,84,0.12) !important; }
-#popupInnards > #mod-crosshair-section .ch2-right-col .ch2-card-enable:has(input:checked) { border-color:rgba(255,152,31,0.6) !important; background:rgba(255,255,255,0.4) !important; }
+#popupInnards > #mod-crosshair-section .ch2-right-col .ch2-card-enable:has(input:checked) { border-color:rgba(255,152,31,0.6) !important; background:var(--pm-glass-hi) !important; }
 #popupInnards > #mod-crosshair-section .ch2-card-enable .ch2-check-label {
 display:grid !important; grid-template-columns:minmax(0, 1fr) auto; grid-template-areas:"name box" "desc box";
 align-items:center; column-gap:14px !important; row-gap:3px !important; min-height:64px; padding:12px 14px !important; border:0 !important; cursor:pointer;
@@ -2168,7 +2207,7 @@ background:var(--pm-glass) !important; box-shadow:inset 0 1px 0 rgba(255,255,255
 font-size:14.5px !important; font-weight:800 !important; text-transform:none !important; letter-spacing:0.2px !important; text-shadow:none !important;
 }
 #popupInnards > #mod-crosshair-section #ch2-reset-crosshair::before { content:""; flex:none; width:16px; height:16px; background:currentColor; -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 3-6.7L3 8'/%3E%3Cpath d='M3 3v5h5'/%3E%3C/svg%3E") center / contain no-repeat; mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 3-6.7L3 8'/%3E%3Cpath d='M3 3v5h5'/%3E%3C/svg%3E") center / contain no-repeat; }
-#popupInnards > #mod-crosshair-section #ch2-reset-crosshair:hover { border-color:rgba(216,39,39,0.35) !important; background:rgba(255,255,255,0.55) !important; }
+#popupInnards > #mod-crosshair-section #ch2-reset-crosshair:hover { border-color:rgba(216,39,39,0.35) !important; background:var(--pm-glass-hi) !important; }
 #popupInnards > #mod-crosshair-section #ch2-reset-crosshair:active { transform:translateY(1px) !important; }
 
 /* Gallery: a page like the others: heading and hint with the Back button beside them, then the cards */
@@ -2187,17 +2226,17 @@ background:var(--pm-glass) !important; box-shadow:inset 0 1px 0 rgba(255,255,255
 }
 #popupInnards > #mod-crosshair-section .ch2-gallery-card:hover { background:var(--pm-glass-hi) !important; box-shadow:inset 0 1px 0 rgba(255,255,255,0.6), 0 8px 18px rgba(8,62,84,0.14) !important; transform:translateY(-2px) !important; }
 #popupInnards > #mod-crosshair-section .ch2-gallery-card:active { transform:none !important; }
-#popupInnards > #mod-crosshair-section .ch2-gallery-card.selected { border-color:rgba(255,152,31,0.9) !important; background:rgba(255,255,255,0.45) !important; box-shadow:0 0 0 2px #ff981f, 0 8px 18px rgba(247,147,30,0.22) !important; }
+#popupInnards > #mod-crosshair-section .ch2-gallery-card.selected { border-color:rgba(255,152,31,0.9) !important; background:var(--pm-glass-hi) !important; box-shadow:0 0 0 2px #ff981f, 0 8px 18px rgba(247,147,30,0.22) !important; }
 #popupInnards > #mod-crosshair-section .ch2-gallery-card.selected .ch2-gallery-title { color:#c46a00 !important; }
 #popupInnards > #mod-crosshair-section .ch2-gallery-mini-preview { height:104px !important; border-radius:10px !important; box-shadow:inset 0 0 0 1px rgba(12,87,111,0.12); }
 #popupInnards > #mod-crosshair-section .ch2-gallery-title { font-size:13px !important; text-shadow:none !important; }
 #popupInnards > #mod-crosshair-section .ch2-gallery-badge { top:-8px !important; right:-8px !important; background:var(--pm-orange) !important; box-shadow:0 0 0 2px #fff, 0 3px 8px rgba(247,147,30,0.4) !important; }
 #popupInnards > #mod-crosshair-section .ch2-gallery-badge svg { stroke:#fff; }
 #popupInnards > #mod-crosshair-section .ch2-gallery-actions { top:14px !important; right:14px !important; }
-#popupInnards > #mod-crosshair-section .ch2-gallery-abtn { width:26px !important; height:26px !important; border:1px solid var(--pm-edge) !important; border-radius:8px !important; background:rgba(255,255,255,0.88) !important; box-shadow:0 2px 6px rgba(8,62,84,0.18) !important; color:var(--ssb-blue) !important; }
-#popupInnards > #mod-crosshair-section .ch2-gallery-abtn:hover { background:#fff !important; }
+#popupInnards > #mod-crosshair-section .ch2-gallery-abtn { width:26px !important; height:26px !important; border:1px solid var(--pm-edge) !important; border-radius:8px !important; background:var(--ssb-surface-soft, rgba(255,255,255,0.88)) !important; box-shadow:0 2px 6px rgba(8,62,84,0.18) !important; color:var(--ssb-blue) !important; }
+#popupInnards > #mod-crosshair-section .ch2-gallery-abtn:hover { background:var(--ssb-surface, #fff) !important; }
 #popupInnards > #mod-crosshair-section .ch2-gallery-abtn.danger { color:var(--ssb-red) !important; }
-#popupInnards > #mod-crosshair-section .ch2-gallery-new-card { min-height:150px !important; border:2px dashed rgba(14,118,151,0.38) !important; border-radius:14px !important; background:rgba(255,255,255,0.14) !important; }
+#popupInnards > #mod-crosshair-section .ch2-gallery-new-card { min-height:150px !important; border:2px dashed rgba(14,118,151,0.38) !important; border-radius:14px !important; background:var(--pm-glass) !important; }
 #popupInnards > #mod-crosshair-section .ch2-gallery-new-card:hover { border-color:var(--ssb-orange) !important; background:var(--pm-glass) !important; }
 #popupInnards > #mod-crosshair-section .ch2-gallery-new-plus { background:var(--pm-orange) !important; box-shadow:inset 0 1px 0 rgba(255,255,255,0.45), 0 4px 10px rgba(247,147,30,0.35) !important; }
 #popupInnards > #mod-crosshair-section .ch2-gallery-new-label { font-size:12px !important; letter-spacing:0.2px !important; text-transform:none !important; }
@@ -3441,8 +3480,10 @@ setTimeout(V, 500);
           ex.setAttribute("aria-pressed", "false");
           Array.from(eh.children).forEach(e => e.classList.remove("mod-native-dim"));
         }
+        let _restoringTab = false;
         function e_(e, t, o, n) {
           e.addEventListener("click", () => {
+            const silent = _restoringTab;
             ev();
             (function () {
               let s = em.nextElementSibling;
@@ -3464,7 +3505,7 @@ setTimeout(V, 500);
             if (sschRequestLayout) sschRequestLayout();
             if (n) n();
             localStorage.setItem("ch2-lastTab", o);
-            ef("ui_toggletab");
+            if (!silent) ef("ui_toggletab");
           });
         }
         eh.style.display = "flex";
@@ -3492,7 +3533,12 @@ setTimeout(V, 500);
         let e0 = false;
         function ew() {
           let e = localStorage.getItem("ch2-lastTab");
-          if (e === "crosshair") ex.click();
+          _restoringTab = true;
+          try {
+            if (e === "crosshair") ex.click();
+          } finally {
+            _restoringTab = false;
+          }
           e0 = true;
         }
         let tabIntersection = window.IntersectionObserver ? new IntersectionObserver(e => {
@@ -3688,7 +3734,7 @@ big at 1440p/100% as at 720p or 200% scaling. Only elements without their own fo
   }
   let frame = null, retry = null, observed = [], ro = null, mo = null;
   function requestLayout() {
-    if (document.hidden || document.pointerLockElement || frame !== null) return;
+    if (!active || document.hidden || document.pointerLockElement || frame !== null) return;
     frame = requestAnimationFrame(() => { frame = null; applyScale(); });
   }
   sschRequestLayout = requestLayout;
@@ -3698,12 +3744,17 @@ big at 1440p/100% as at 720p or 200% scaling. Only elements without their own fo
     clearTimeout(retry);
     retry = null;
   }
+  function disconnectRoots() {
+    if (ro) { ro.disconnect(); ro = null; }
+    if (mo) { mo.disconnect(); mo = null; }
+    observed = [];
+  }
   function bindRoots() {
+    if (!active) { disconnectRoots(); return; }
     const root = document.getElementById("mod-crosshair-section");
     const targets = root ? [root, root.parentElement].filter(Boolean) : [];
     if (targets.length === observed.length && targets.every((el, n) => el === observed[n])) return;
-    if (ro) ro.disconnect();
-    if (mo) mo.disconnect();
+    disconnectRoots();
     observed = targets;
     if (window.ResizeObserver && targets.length) {
       ro = new ResizeObserver(requestLayout);
@@ -3717,6 +3768,24 @@ big at 1440p/100% as at 720p or 200% scaling. Only elements without their own fo
     }
     requestLayout();
   }
+  sschScaleCtrl = {
+    start() {
+      if (!active) return;
+      ensureStyle();
+      _last = 0;
+      _lastCh = 0;
+      bindRoots();
+      requestLayout();
+    },
+    stop() {
+      cancelLayout();
+      disconnectRoots();
+      _last = 0;
+      _lastCh = 0;
+    },
+    bindRoots,
+    ensureStyle
+  };
   function bootScale() {
     ensureStyle();
     requestLayout();
@@ -3725,6 +3794,7 @@ big at 1440p/100% as at 720p or 200% scaling. Only elements without their own fo
     document.addEventListener("fullscreenchange", requestLayout);
     if (document.fonts) document.fonts.ready.then(requestLayout);
     document.addEventListener("click", e => {
+      if (!active) return;
       if (!e.target.closest?.("#mod-crosshair-section,#mod-crosshair-tab")) return;
       requestLayout();
       clearTimeout(retry);
@@ -3732,11 +3802,10 @@ big at 1440p/100% as at 720p or 200% scaling. Only elements without their own fo
     }, true);
     function reconcile() {
       cancelLayout();
-      if (document.hidden || document.pointerLockElement) {
-        if (ro) ro.disconnect();
-        if (mo) mo.disconnect();
-        observed = [];
+      if (!active || document.hidden || document.pointerLockElement) {
+        disconnectRoots();
       } else {
+        ensureStyle();
         bindRoots();
         requestLayout();
       }
@@ -3746,6 +3815,8 @@ big at 1440p/100% as at 720p or 200% scaling. Only elements without their own fo
     window.addEventListener("pagehide", cancelLayout);
     if (document.readyState !== "complete") window.addEventListener("load", requestLayout, { once: true });
     sschMenuPoll(() => {
+      if (!active) return;
+      ensureStyle();
       bindRoots();
       if (_last && !document.documentElement.style.getPropertyValue(VAR_NAME)) {
         _last = 0;
@@ -3765,12 +3836,13 @@ big at 1440p/100% as at 720p or 200% scaling. Only elements without their own fo
     if (!sschBootedScale) {
       sschBootedScale = true;
       bootScaleModule();
-    } else if (sschRequestLayout) {
-      sschRequestLayout();
+    } else if (sschScaleCtrl) {
+      sschScaleCtrl.start();
     }
     sschMenuPoll.reconcile();
     V();
     eW();
+    if (sschScaleCtrl) sschScaleCtrl.bindRoots();
     if (!sschModObs) {
       sschModObs = new MutationObserver(e => {
         if (!active) return;
@@ -3794,6 +3866,7 @@ big at 1440p/100% as at 720p or 200% scaling. Only elements without their own fo
     clearTimeout(sschModObsT);
     clearTimeout(sschRszT);
     sschMenuPoll.stop();
+    if (sschScaleCtrl) sschScaleCtrl.stop();
     if (sschModObs) sschModObs.disconnect();
     if (sschSgObs) { sschSgObs.disconnect(); sschSgObs = null; }
     if (_chIO) { _chIO.disconnect(); _chIO = null; }

@@ -8,7 +8,7 @@
 
 [![Install Crosshair Mod](https://img.shields.io/badge/Install_Crosshair_Mod-one_click-2ea44f?style=for-the-badge&logo=tampermonkey&logoColor=white)](https://raw.githubusercontent.com/Virojet/Shell-Shockers-Crosshair-Mod/main/Shell-Shockers-Crosshair-Mod.user.js)
 
-[![Version](https://img.shields.io/badge/version-1.0.2-0E7697?style=flat-square)](#changelog)
+[![Version](https://img.shields.io/badge/version-1.0.3-0E7697?style=flat-square)](#changelog)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](./LICENSE)
 [![Auto-updates](https://img.shields.io/badge/updates-automatic-f79520?style=flat-square)](#updating)
 [![Installs](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fabacus.jasoncameron.dev%2Fget%2Fvirojet-crosshair-mod%2Finstalls&query=%24.value&label=installs&color=2ea44f&style=flat-square)](#privacy)
@@ -188,7 +188,17 @@ Crosshair Mod sends nothing about you, your crosshairs or your settings:
 
 ## Changelog
 
-#### v1.0.1 — current
+#### v1.0.3 — current
+
+- **Mod Menu Re-Enable Scaling Fix:** disconnecting scale `ResizeObserver` / `MutationObserver` on `stop()` and restoring `#ssch-ui-scale-style`, `--ssch-ui-scale`, focus outlines, and reduced-motion rules on `start()` so Mod Menu disable → re-enable cycles preserve layout and zoom.
+- **Audio Recovery & Silent Tab Restore:** UI sounds now check `BAWK.sounds[id]`, recover `suspended`/`interrupted` audio contexts via `BAWK.resume()` and `ctx.resume()` (dropping stale `>400 ms` clicks), and suppress spurious `ui_toggletab` sounds when restoring the Crosshair tab on Settings open.
+- **Dark-Theme Surfaces:** ported Better HUD's derived `oklab` `--ssb-*` surface/glass/dialog/tooltip tokens so dialogs, toast code boxes, tooltips, and crosshair inputs adapt cleanly on dark themes while keeping the default blue look unchanged.
+
+#### v1.0.2
+
+- **Stability & domain coverage:** updated `@match` to cover all 77 Shell Shockers mirror domains and synced header metadata.
+
+#### v1.0.1
 
 - **Cleaner isolation alongside Better HUD:** moved internal helpers, timers, and `MutationObserver` into Crosshair Mod's closure, prefixed all stylesheet/tooltip/overlay IDs with `ssch-`, and scoped `stop()` / stand-down cleanup strictly to Crosshair Mod's own elements while keeping `ch2-*` profile storage compatibility with Better HUD.
 
