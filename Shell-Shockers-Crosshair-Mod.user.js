@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Shell Shockers Crosshair Mod
 // @namespace    https://github.com/Virojet/Shell-Shockers-Crosshair-Mod
-// @version      1.0.3
+// @version      1.0.5
 // @description  In-game Crosshair Customizer for Shell Shockers: arms, center dot/plus/static cross, outlines, live preview, saved profiles & gallery, undo/redo, and X- / SSB- / Valorant code import & export.
 // @author       Virojet
 // @license      MIT
@@ -103,7 +103,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "1.0.3";
+  const VERSION = "1.0.5";
   const pageWin = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
   if (pageWin.__ssCrosshairModLoaded) return;
   pageWin.__ssCrosshairModLoaded = VERSION;
@@ -1336,7 +1336,8 @@ if (!hex) return "0";
 return parseInt(hex.replace("#", ""), 16).toString(36);
 }
 function _ssbUnpackColor(valStr) {
-if (!valStr || valStr === "0") return "#ffffff";
+// Zero is black in the packer's base-36 RGB value; only a missing value means white.
+if (!valStr) return "#ffffff";
 let parsed = parseInt(valStr, 36);
 return "#" + (isNaN(parsed) ? "ffffff" : parsed.toString(16).padStart(6, "0"));
 }
@@ -1417,15 +1418,26 @@ const em = px => px / 21.06,
 k = (height > 0 ? height : 1080) / 1080;
 const fsH = .0195 * (height > 0 ? height : 1080),
 Bt = Math.max(1, Math.round(.05 *
-fsH));
+fsH)); // the game's em and its arms' outline, in px
+
 const PRESET = ["#ffffff", "#00ff00", "#7fff00", "#dfff00", "#ffff00", "#00ffff",
 "#ff00ff", "#ff0000"
 ];
 const ci = Math.round(num("c", 0));
 let col = PRESET[ci] || "#ffffff";
-if (ci === 8 && /^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(P.u || "")) col = "#" + P.u.slice(0, 6).toLowerCase();
+if (ci === 8 && /^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(P.u || "")) col = "#" + P.u
+.slice(0, 6).toLowerCase();
 const outline = num("h", 1) !== 0 && num("t", 1) > 0 && num("o", .5) >= .2;
 const ob = outline ? 1.053 : 0;
+/* Outlines off: the arms keep their border box but draw it transparent (Outline off, padding-box), so the stored
+size is the fill plus two borders. The border is whole screen pixels as R() rounds it (at this window's height),
+so the fill comes out exactly Valorant's pixels, as it did before the switch was turned off here. */
+const bdPx = (w, s) => {
+const i = Math.min(.05 * s, .3 * w) * fsH;
+return i > .25 ? Math.max(1, Math.round(i)) : 0
+};
+// The border R() will draw around a fill of fillPx at Scale s (it depends on the width it borders).
+const bdFor = (fillPx, s) => bdPx((fillPx + 2 * bdPx((fillPx + 2 * Bt) / fsH, s)) / fsH, s);
 const iT = num("0t", 2),
 iA = num("0a", .8),
 iO = num("0o", 3);
@@ -1441,18 +1453,27 @@ const outer = num("1b", 1) !== 0 && oT > 0 && oL > 0 && oA > .02;
 const dZ = num("z", 2),
 dA = num("a", 1);
 const dot = num("d", 0) !== 0 && dZ > 0 && dA > .02;
+
 const p = Object.assign({}, defaults),
 notes = [];
 p.armColor = p.dotColor = p.staticColor = col;
-p.armBorder = p.dotBorder = outline ? "#000000" : col;
-p.staticBorder = "#000000";
-p.staticOutlineEnabled = outline;
+// Black is what turning an outline back on in the editor shows.
+p.armBorder = p.dotBorder = p.staticBorder = "#000000";
+p.staticOutlineEnabled = p.armOutlineEnabled = p.dotOutlineEnabled = outline;
 p.hideCrosshair = !inner;
 if (inner) {
+p.armOpacity = R2(CL(iA, 0, 1));
+if (outline) {
 p.armLength = R2(CL(em(iL + 2 * ob), 0, 3));
 p.armWidth = R2(CL(em(iT + 2 * ob), .05, 2));
-p.armOpacity = R2(CL(iA, 0, 1));
 p.armGap = Math.round(CL((iO - ob) * k, -3, 60));
+} else {
+const W = Math.round(iT * k);
+p.armWidth = R2(CL((W + 2 * bdFor(W, 1)) / fsH, .05, 2));
+const b = bdPx(p.armWidth, 1);
+p.armLength = R2(CL((Math.round(iL * k) + 2 * b) / fsH, 0, 3));
+p.armGap = Math.round(CL(iO * k - b, -3, 60));
+}
 }
 if (dot) {
 const F = dZ / 21.06;
@@ -1466,15 +1487,30 @@ if (!inner) p.armWidth = R2(.1 + F);
 else {
 const u = Math.max(0, p.armWidth - .1),
 need = u > 0 ? F / u : 99;
+/* A bigger Scale grows the dot's outline too, and Chrome rounds an outline down to whole pixels before it scales,
+so an outlined dot gets its border width from its Scale (a smaller Scale, a wider border: the drawn outline
+stays as wide as the arms' one). A dot bigger than the arms is made with a wider stored width and a smaller
+arm Scale instead. */
 if (outline ? need <= 1.15 : need <= 4) {
 p.dotScale = R2(CL(need, outline ? .23 : .1, 5));
-if (outline) p.dotBorderWidth = Math.min(.2, Math.ceil(Math.max(1, Math.round(Bt / p.dotScale)) / fsH * 100) / 100);
-} else {
+if (outline) p.dotBorderWidth = Math.min(.2, Math.ceil(Math.max(1, Math
+.round(Bt / p.dotScale)) / fsH * 100) / 100);
+} else if (outline) {
 const wide = R2(.1 + F),
 s = R2(CL(em(iT + 2 * ob) / wide, .1, 5));
 p.armLength = R2(CL(em(iL + 2 * ob) / s, 0, 3));
 p.armWidth = wide;
 p.armScale = s;
+} else {
+// The scaled arms' border scales too: size them for the border at that Scale.
+const wide = R2(.1 + F),
+W = Math.round(iT * k),
+s = R2(CL((W + 2 * bdFor(W, (W + 2 * Bt) / fsH / wide)) / fsH / wide, .1, 5)),
+b = bdPx(wide * s, s);
+p.armLength = R2(CL((Math.round(iL * k) + 2 * b) / fsH / s, 0, 3));
+p.armWidth = wide;
+p.armScale = s;
+p.armGap = Math.round(CL(iO * k - b, -3, 60));
 }
 }
 } else if (outer) {
@@ -1494,18 +1530,55 @@ value: notes
 });
 return p;
 }
+/* A code is a stranger's text (chat links, pasted codes): only the editor's own fields come back, each the right
+kind. A key like __proto__ would reach Object.assign's setter and swap the profile's prototype. */
+const _ssbXhHex = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+function _ssbXhJson(parsed) {
+const bad = () => new Error("Invalid code format");
+if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw bad();
+const out = {};
+for (const k of Object.keys(parsed)) {
+if (k === "__proto__" || k === "constructor" || k === "prototype") throw bad();
+if (!Object.prototype.hasOwnProperty.call(B, k)) continue;
+const d = B[k];
+let v = parsed[k];
+if (typeof d === "number") {
+if (typeof v !== "number" || !Number.isFinite(v)) throw bad();
+} else if (typeof d === "boolean") {
+if (v === 0 || v === 1) v = !!v;
+if (typeof v !== "boolean") throw bad();
+} else if (k === "dotShape") {
+if (v !== "dot" && v !== "plus" && v !== "still") throw bad();
+} else if (typeof v !== "string" || !_ssbXhHex.test(v)) throw bad();
+out[k] = v;
+}
+if (!Object.keys(out).length) throw bad();
+return _withDot(out);
+}
 function unpackCrosshair(code) {
 if (!code) throw new Error("Invalid code format");
-if (_ssbIsValorantCode(code)) return _ssbValorantCrosshair(code, B, window.innerHeight);
+if (_ssbIsValorantCode(code)) return _ssbValorantCrosshair(code, B, window
+.innerHeight);
+
 if (code.startsWith("X-")) {
 let body = code.substring(2);
+// A bare X- is the default crosshair (the Default starter, and the code of an unchanged crosshair).
+if (body === "") return Object.assign({}, B);
+// Only key/value pairs (two letters, then base-36), at least one of them a key the editor knows.
+if (!/^(?:[A-Z][a-z][0-9a-z]*)+$/.test(body)) throw new Error("Invalid code format");
 let p = Object.assign({}, B),
-sawDb = false;
+sawDb = false,
+known = 0;
 let regex = /([A-Z][a-z])([0-9a-z]*)/g;
 let match;
 while ((match = regex.exec(body)) !== null) {
 let key = match[1];
 let valStr = match[2];
+if (/^(?:Hc|Ac|Ab|Al|Aw|Ao|Ar|Ag|As|Hd|Ds|Dc|Dr|Db|Dw|Do|Pl|Pw|Dz|Ps|Sc|Sb|So|Sl|Sw|Sg|Se|Ae|De|Ss)$/.test(key)) known++;
+// A color is base-36 RGB: past ffffff it is no color.
+if (/^(?:Ac|Ab|Dc|Db|Sc|Sb)$/.test(key) && valStr && !(parseInt(valStr, 36) <= 0xffffff))
+throw new Error("Invalid code format");
+
 switch (key) {
 case "Hc":
 p.hideCrosshair = valStr === "1";
@@ -1534,6 +1607,7 @@ break;
 case "As":
 p.armScale = _ssbUnpackNum(valStr);
 break;
+
 case "Hd":
 p.hideDot = valStr === "1";
 break;
@@ -1569,6 +1643,7 @@ break;
 case "Ps":
 p.plusScale = _ssbUnpackNum(valStr);
 break;
+
 case "Sc":
 p.staticColor = _ssbUnpackColor(valStr);
 break;
@@ -1601,32 +1676,48 @@ p.stillScale = _ssbUnpackNum(valStr);
 break;
 }
 }
+if (!known) throw new Error("Invalid code format");
 if (!sawDb) p.dotBorder = p.armBorder;
 return p;
 }
-if (!code.startsWith("SSB-")) {
+
+// Not base-64 JSON is a wrong code, not a fault: nothing goes to the error log for it.
+const json = s => {
 try {
-let parsed = JSON.parse(atob(code.trim()));
-if (parsed && typeof parsed === "object") {
-return _withDot(parsed);
+return JSON.parse(atob(s))
+} catch (e) {
+return undefined
 }
-} catch (err) {
-sschErr("crosshair#1", err)
+};
+if (!code.startsWith("SSB-")) {
+const parsed = json(code.trim());
+if (parsed === undefined) throw new Error("Invalid code format");
+return _ssbXhJson(parsed);
 }
-throw new Error("Invalid code format");
-}
+
 let body = code.substring(4);
 if (!body.includes(".")) {
-try {
-let parsed = JSON.parse(atob(body));
-if (parsed && typeof parsed === "object") {
-return _withDot(parsed);
+const parsed = json(body);
+if (parsed !== undefined) return _ssbXhJson(parsed);
 }
-} catch (err) {
-sschErr("crosshair#2", err)
-}
-}
-let p = Object.assign({}, B);
+
+let p = Object.assign({}, B),
+known = 0;
+const bad = () => new Error("Invalid code format"),
+hex = v => {
+if (!_ssbXhHex.test("#" + v)) throw bad();
+return "#" + v
+},
+fl = v => {
+if (!/^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(v)) throw bad();
+const x = parseFloat(v);
+if (!Number.isFinite(x)) throw bad();
+return x
+},
+int = v => {
+if (!/^-?\d+$/.test(v)) throw bad();
+return parseInt(v, 10)
+};
 let parts = body.split(".");
 parts.forEach(part => {
 if (!part) return;
@@ -1638,34 +1729,37 @@ valStr = part.substring(2);
 key = part.substring(0, 1);
 valStr = part.substring(1);
 }
+if ("acblowrgshdxnpkjzfqveimss".includes(key) && key.length) known++;
+
 switch (key) {
 case "a":
 p.hideCrosshair = valStr === "1";
 break;
 case "c":
-p.armColor = "#" + valStr;
+p.armColor = hex(valStr);
 break;
 case "b":
-p.armBorder = "#" + valStr;
+p.armBorder = hex(valStr);
 break;
 case "l":
-p.armLength = parseFloat(valStr);
+p.armLength = fl(valStr);
 break;
 case "w":
-p.armWidth = parseFloat(valStr);
+p.armWidth = fl(valStr);
 break;
 case "o":
-p.armOpacity = parseFloat(valStr);
+p.armOpacity = fl(valStr);
 break;
 case "r":
-p.armRotation = parseInt(valStr, 10);
+p.armRotation = int(valStr);
 break;
 case "g":
-p.armGap = parseInt(valStr, 10);
+p.armGap = int(valStr);
 break;
 case "s":
-p.armScale = parseFloat(valStr);
+p.armScale = fl(valStr);
 break;
+
 case "h":
 p.hideDot = valStr === "1";
 break;
@@ -1674,49 +1768,51 @@ p.dotShape = valStr === "p" ? "plus" : valStr === "s" ?
 "still" : "dot";
 break;
 case "x":
-p.dotColor = "#" + valStr;
+p.dotColor = hex(valStr);
 break;
 case "n":
 p.dotRound = valStr === "1";
 break;
 case "p":
-p.dotOpacity = parseFloat(valStr);
+p.dotOpacity = fl(valStr);
 break;
 case "k":
-p.dotPlusLen = parseInt(valStr, 10);
+p.dotPlusLen = int(valStr);
 break;
 case "j":
-p.dotPlusWidth = parseInt(valStr, 10);
+p.dotPlusWidth = int(valStr);
 break;
 case "z":
-p.dotScale = parseFloat(valStr);
+p.dotScale = fl(valStr);
 break;
 case "f":
-p.plusScale = parseFloat(valStr);
+p.plusScale = fl(valStr);
 break;
+
 case "q":
-p.staticColor = "#" + valStr;
+p.staticColor = hex(valStr);
 break;
 case "v":
-p.staticOpacity = parseFloat(valStr);
+p.staticOpacity = fl(valStr);
 break;
 case "e":
-p.staticLength = parseFloat(valStr);
+p.staticLength = fl(valStr);
 break;
 case "t":
-p.staticWidth = parseFloat(valStr);
+p.staticWidth = fl(valStr);
 break;
 case "i":
-p.staticGap = parseFloat(valStr);
+p.staticGap = fl(valStr);
 break;
 case "m":
 p.staticOutlineEnabled = valStr !== "0";
 break;
 case "ss":
-p.stillScale = parseFloat(valStr);
+p.stillScale = fl(valStr);
 break;
 }
 });
+if (!known) throw bad();
 p.dotBorder = p.armBorder;
 return p;
 }
@@ -2363,6 +2459,13 @@ t.forEach(e => i.appendChild(e));
 o.appendChild(i);
 return o;
 },
+stopKeys = el => {
+["keydown", "keyup"].forEach(evName => {
+el.addEventListener(evName, ev => {
+if (ev.key !== "Escape") ev.stopPropagation();
+});
+});
+},
 n = (e, t, n) => {
 let i = document.createElement("input");
 i.type = "color";
@@ -2372,6 +2475,7 @@ let a = document.createElement("input");
 a.type = "text";
 a.value = n[t];
 a.className = "ch2-hex";
+stopKeys(a);
 let r = () => {
 n[t] = i.value;
 a.value = i.value;
@@ -2380,14 +2484,40 @@ schedUpd(t, n[t]);
 i.addEventListener("input", r);
 i.addEventListener("change", () => ef(
 "ui_onchange"));
-a.addEventListener("input", () => {
-if (/^#[0-9a-f]{6}$/i.test(a.value)) {
-i.value = a.value;
-n[t] = a.value;
+let commitHex = () => {
+let v = a.value.trim();
+if (/^#[0-9a-f]{6}$/i.test(v)) {
+let changed = v.toLowerCase() !== String(n[t]).toLowerCase();
+a.value = v;
+i.value = v;
+n[t] = v;
+if (changed) {
 F(t, n[t]);
 G();
 Y();
 ef("ui_onchange");
+}
+} else {
+a.value = n[t];
+}
+};
+a.addEventListener("input", () => {
+let v = a.value.trim();
+if (/^#[0-9a-f]{6}$/i.test(v)) {
+i.value = v;
+n[t] = v;
+F(t, n[t]);
+G();
+Y();
+ef("ui_onchange");
+}
+});
+a.addEventListener("change", commitHex);
+a.addEventListener("blur", commitHex);
+a.addEventListener("keydown", ev => {
+if (ev.key === "Enter") {
+commitHex();
+a.blur();
 }
 });
 return o(e, i, a);
@@ -2407,6 +2537,7 @@ s.max = i;
 s.step = a;
 s.value = o[t];
 s.className = "ch2-num";
+stopKeys(s);
 r.addEventListener("input", () => {
 o[t] = parseFloat(r.value);
 s.value = o[t];
@@ -2417,17 +2548,23 @@ let l = () => {
 let e = parseFloat(s.value);
 if (!isNaN(e)) {
 e = Math.max(parseFloat(n), Math.min(parseFloat(i), e));
+let changed = e !== o[t];
 s.value = e;
 r.value = e;
 o[t] = e;
+if (changed) {
 F(t, o[t]);
 G();
 Y();
 ef(
 "ui_onchange");
 }
+} else {
+s.value = o[t];
+}
 };
 s.addEventListener("change", l);
+s.addEventListener("blur", l);
 s.addEventListener("keydown", e => {
 if (e.key === "Enter") {
 l();
@@ -2496,18 +2633,39 @@ let p = document.createElement("input");
 p.type = "text";
 p.value = localStorage.getItem("ch2-previewBg") || "#ffffff";
 p.className = "ch2-hex";
+stopKeys(p);
 let m = () => {
 localStorage.setItem("ch2-previewBg", c.value);
 p.value = c.value;
 Y();
 };
+let commitBgHex = () => {
+let v = p.value.trim();
+if (/^#[0-9a-f]{6}$/i.test(v)) {
+p.value = v;
+c.value = v;
+localStorage.setItem("ch2-previewBg", v);
+Y();
+} else {
+p.value = c.value;
+}
+};
 c.addEventListener("input", m);
 p.addEventListener("input", () => {
-if (/^#[0-9a-f]{6}$/i.test(p.value)) {
-c.value = p.value;
+let v = p.value.trim();
+if (/^#[0-9a-f]{6}$/i.test(v)) {
+c.value = v;
 localStorage.setItem(
-"ch2-previewBg", p.value);
+"ch2-previewBg", v);
 Y();
+}
+});
+p.addEventListener("change", commitBgHex);
+p.addEventListener("blur", commitBgHex);
+p.addEventListener("keydown", ev => {
+if (ev.key === "Enter") {
+commitBgHex();
+p.blur();
 }
 });
 let h = o("Background", c, p);
@@ -2841,11 +2999,14 @@ text: "Delete the crosshair profile \"" + e + "\"?",
 ok: "Delete",
 danger: true
 }))) {
-function e(t) {
 let o = N();
-return !!o[t] && (delete o[t], M(o), z() === t && O(""), true)
-}(e);
+if (o[e]) {
+delete o[e];
+M(o);
+if (z() === e) O("");
+}
 E();
+if (sschChPaint) sschChPaint();
 ef("ui_click");
 }
 });
@@ -3403,7 +3564,7 @@ ok: "Reset",
 danger: true
 }))) {
 Object.keys(B).forEach(e => {
-if (e !== "enabled" && e !== "hideCrosshair") A[e] = B[
+if (e !== "enabled") A[e] = B[
 e];
 });
 Object.keys(A).forEach(e => F(e, A[e]));

@@ -8,7 +8,7 @@
 
 [![Install Crosshair Mod](https://img.shields.io/badge/Install_Crosshair_Mod-one_click-2ea44f?style=for-the-badge&logo=tampermonkey&logoColor=white)](https://raw.githubusercontent.com/Virojet/Shell-Shockers-Crosshair-Mod/main/Shell-Shockers-Crosshair-Mod.user.js)
 
-[![Version](https://img.shields.io/badge/version-1.0.3-0E7697?style=flat-square)](#changelog)
+[![Version](https://img.shields.io/badge/version-1.0.5-0E7697?style=flat-square)](#changelog)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](./LICENSE)
 [![Auto-updates](https://img.shields.io/badge/updates-automatic-f79520?style=flat-square)](#updating)
 [![Installs](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fabacus.jasoncameron.dev%2Fget%2Fvirojet-crosshair-mod%2Finstalls&query=%24.value&label=installs&color=2ea44f&style=flat-square)](#privacy)
@@ -188,7 +188,18 @@ Crosshair Mod sends nothing about you, your crosshairs or your settings:
 
 ## Changelog
 
-#### v1.0.3 — current
+#### v1.0.5 — current
+
+- **Toolbar Delete Profile fixed:** confirming the toolbar Delete Profile button now actually removes the selected profile from storage and updates the selector and gallery.
+- **Reset Crosshair resets Hide Original Crosshair:** clicking **Reset Crosshair** now restores `hideCrosshair` along with all other crosshair fields instead of leaving arms hidden.
+- **Editor input isolation & recovery:** numeric (`.ch2-num`) and hex color (`.ch2-hex`) inputs now stop non-Escape keydown/keyup propagation so typing does not trigger game/Settings shortcuts, and restore the active valid value on invalid or empty blur/change.
+
+#### v1.0.4
+
+- **Valorant codes with outlines off now match Valorant:** a code with `h;0` turns off the arm, center-dot and static outlines (before, only the static one), and the arms and dot are sized for no outline, so they are no longer fatter than in Valorant. Same import as Better HUD's.
+- **Stricter code import, like Better HUD's:** damaged or made-up `X-`, `SSB-` and Base64 codes are refused with a clear message instead of loading half a crosshair, and a black color in an `X-` code stays black (it used to turn white).
+
+#### v1.0.3
 
 - **Mod Menu Re-Enable Scaling Fix:** disconnecting scale `ResizeObserver` / `MutationObserver` on `stop()` and restoring `#ssch-ui-scale-style`, `--ssch-ui-scale`, focus outlines, and reduced-motion rules on `start()` so Mod Menu disable → re-enable cycles preserve layout and zoom.
 - **Audio Recovery & Silent Tab Restore:** UI sounds now check `BAWK.sounds[id]`, recover `suspended`/`interrupted` audio contexts via `BAWK.resume()` and `ctx.resume()` (dropping stale `>400 ms` clicks), and suppress spurious `ui_toggletab` sounds when restoring the Crosshair tab on Settings open.
